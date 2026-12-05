@@ -1559,6 +1559,30 @@
       "sourceUrl": "https://www.bcb.gob.bo/",
       "documentSha256": "ce2c46831722e9929f92229ecf3bb42a42c69e99a0a0b3e799ad2e4a097af3ab",
       "retrievedAt": "2026-12-04T09:09:37Z"
+    },
+    {
+      "indicatorCode": "GOLD_USD_OZT",
+      "indicatorName": "Oro",
+      "unit": "USD/OZT",
+      "eventDate": "2026-12-07",
+      "value": "3778.63",
+      "statedValue": "3.778,63",
+      "excerpt": "| Oro | USD./O.T.F. | 3.778,63 |",
+      "sourceUrl": "https://www.bcb.gob.bo/",
+      "documentSha256": "4b2db4d4ce9de3891c0c5d6c2d3ff4c05c36e48a2e701bb99b6a6c22fb20f277",
+      "retrievedAt": "2026-12-05T04:15:47Z"
+    },
+    {
+      "indicatorCode": "UFV_BOB",
+      "indicatorName": "Unidad de Fomento de Vivienda",
+      "unit": "BOB/UFV",
+      "eventDate": "2026-12-07",
+      "value": "3.38741",
+      "statedValue": "3,38741",
+      "excerpt": "| UFV | Bs/UFV | 3,38741 |",
+      "sourceUrl": "https://www.bcb.gob.bo/",
+      "documentSha256": "4b2db4d4ce9de3891c0c5d6c2d3ff4c05c36e48a2e701bb99b6a6c22fb20f277",
+      "retrievedAt": "2026-12-05T04:15:47Z"
     }
   ]
 }
