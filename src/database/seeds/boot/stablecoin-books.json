@@ -3969,6 +3969,21 @@
     {
       "indicatorCode": "FX_PARALLEL_USDC_BOB",
       "asset": "USDC",
+      "priceSide": "BUY",
+      "eventDate": "2026-12-05",
+      "value": "11.95",
+      "unit": "BOB/USD",
+      "venue": "OKEXP2P",
+      "publisher": "CRIPTOYA",
+      "assertion": "USDC/BOB okexp2p bid 11.95 time 1796498057.",
+      "excerpt": "\"okexp2p\":{\"ask\":12.32,\"totalAsk\":12.32,\"bid\":11.95,\"totalBid\":11.95,\"time\":1796498057}",
+      "sourceUrl": "https://criptoya.com/api/usdc/bob/1",
+      "documentSha256": "919668a4f81a7ef30d571c5da69fb5f3d37993546ed7b446f38cb41c2cd3427c",
+      "retrievedAt": "2026-12-05T19:14:22Z"
+    },
+    {
+      "indicatorCode": "FX_PARALLEL_USDC_BOB",
+      "asset": "USDC",
       "priceSide": "SELL",
       "eventDate": "2026-11-23",
       "value": "12.23",
@@ -4085,6 +4100,21 @@
       "sourceUrl": "https://criptoya.com/api/usdc/bob/1",
       "documentSha256": "011e559d77b1b6a1cfc05089732f1c8ca0c6cad3847e861117f77aa51c31abd4",
       "retrievedAt": "2026-12-04T19:42:10Z"
+    },
+    {
+      "indicatorCode": "FX_PARALLEL_USDC_BOB",
+      "asset": "USDC",
+      "priceSide": "SELL",
+      "eventDate": "2026-12-05",
+      "value": "12.32",
+      "unit": "BOB/USD",
+      "venue": "OKEXP2P",
+      "publisher": "CRIPTOYA",
+      "assertion": "USDC/BOB okexp2p ask 12.32 time 1796498057.",
+      "excerpt": "\"okexp2p\":{\"ask\":12.32,\"totalAsk\":12.32,\"bid\":11.95,\"totalBid\":11.95,\"time\":1796498057}",
+      "sourceUrl": "https://criptoya.com/api/usdc/bob/1",
+      "documentSha256": "919668a4f81a7ef30d571c5da69fb5f3d37993546ed7b446f38cb41c2cd3427c",
+      "retrievedAt": "2026-12-05T19:14:22Z"
     },
     {
       "indicatorCode": "FX_PARALLEL_USDC_BOB",
