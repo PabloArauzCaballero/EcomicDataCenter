@@ -157,7 +157,12 @@ jobs:
       - name: Verify migration install, upgrade and rollback cycle
         run: yarn db:verify:migrations
       - run: yarn db:migrate
+      # Es una aserción sobre los grants, no un requisito para sembrar ni compilar:
+      # si falla no debe ocultar seeds, integración, build ni OpenAPI. Lo hace
+      # fallar `Enforce static gates` al final.
       - name: Verify PostgreSQL privilege matrix
+        id: privileges
+        continue-on-error: true
         run: sh scripts/verify_database_privileges.sh
       - run: yarn db:seed:boot && yarn db:seed:boot
       - run: yarn db:seed:mock && yarn db:seed:mock
@@ -226,10 +231,11 @@ jobs:
           steps.format-check.outcome == 'failure' ||
           steps.lint.outcome == 'failure' ||
           steps.typecheck.outcome == 'failure' ||
-          steps.static-gates.outcome == 'failure')
+          steps.static-gates.outcome == 'failure' ||
+          steps.privileges.outcome == 'failure')
         run: |
-          echo "format=${{ steps.format-check.outcome }} lint=${{ steps.lint.outcome }} typecheck=${{ steps.typecheck.outcome }} quality=${{ steps.static-gates.outcome }}"
-          echo '::error title=Static gates::Fallo al menos uno de format:check, lint, typecheck o quality:*. El resto del flujo se ejecuto igualmente; vea los pasos Check formatting, Lint, Typecheck y Static quality gates.'
+          echo "format=${{ steps.format-check.outcome }} lint=${{ steps.lint.outcome }} typecheck=${{ steps.typecheck.outcome }} quality=${{ steps.static-gates.outcome }} privileges=${{ steps.privileges.outcome }}"
+          echo '::error title=Static gates::Fallo al menos uno de format:check, lint, typecheck, quality:* o la matriz de privilegios. El resto del flujo se ejecuto igualmente; vea los pasos Check formatting, Lint, Typecheck y Static quality gates.'
           exit 1
       - name: Stop full local Docker stack
         if: always()
