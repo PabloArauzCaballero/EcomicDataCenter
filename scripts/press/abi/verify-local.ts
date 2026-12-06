@@ -12,6 +12,7 @@ async function main(): Promise<void> {
     DATABASE_MIGRATOR_URL: url,
     DATABASE_SSL: 'false',
     AUTH_MODE: 'disabled',
+    ALLOW_INSECURE_AUTH_FOR_LOCAL: 'true',
     ADMIN_ENVIRONMENT_ID: 'abi-local-test',
   });
   const { database, migrator } = await createMigrationRunner(getEnvironment());

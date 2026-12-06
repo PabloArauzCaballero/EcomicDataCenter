@@ -27,10 +27,10 @@ type MemberParams = { subscriberAccountId: string; memberId: string };
 /**
  * The owner's team, as the customer area manages it.
  *
- * Every route takes `SITE_SUBSCRIPTIONS`. The site passes the number of seats
- * the plan allows besides the owner; the core counts ACTIVE members under the
- * account's row lock and answers 409 at the limit. An e-mail may name an owner
- * or a member, never both. The activation token is answered once, for the site
+ * Every route takes `SITE_SUBSCRIPTIONS`. The seats come from the account's own
+ * plan, held by the core (a `maxMembers` in the body is ignored); the core
+ * counts ACTIVE members under the account's row lock and answers 409 at the
+ * limit. An e-mail may name an owner or a member, never both. The activation token is answered once, for the site
  * to mail; passwords, tokens and e-mails are never logged.
  */
 @ApiTags('Subscriptions')
@@ -69,15 +69,15 @@ export class SiteSubscriberMembersController {
     const result = await this.members.add(id, body, storedForm(token));
     if (result.outcome === 'NO_ACCOUNT') throw new NotFoundError('Subscriber account', id);
     if (result.outcome === 'EMAIL_IN_USE') {
-      throw new ConflictError('This e-mail already belongs to an account or a member', {
-        reason: 'EMAIL_IN_USE',
-      });
+      // Deliberately generic: saying that the address already belongs to a
+      // customer would let any signed-in owner test which e-mails are clients.
+      throw new ConflictError('The member could not be added with these details');
     }
     if (result.outcome === 'LIMIT_REACHED') {
       throw new ConflictError('The plan has no seat left for another member', {
         reason: 'LIMIT_REACHED',
         active: result.active,
-        maxMembers: body.maxMembers,
+        maxMembers: result.maxMembers,
       });
     }
     return answer(

@@ -59,7 +59,11 @@ export const sessionSchema = z.object({ email, password: givenPassword }).strict
 export const apiKeyCreationSchema = z
   .object({
     label: z.string().trim().min(1).max(80),
-    maxActiveKeys: z.number().int().min(1).max(100).default(1),
+    /**
+     * Accepted for compatibility with the site and IGNORED: the core derives the
+     * limit from the account's plan (`subscription-plan-limits.ts`).
+     */
+    maxActiveKeys: z.number().int().min(1).max(100).optional(),
   })
   .strict();
 
@@ -72,6 +76,11 @@ export const activationSchema = z
     token: z.string().min(16).max(200),
     password: newPassword,
     termsVersion: z.string().trim().min(1).max(40),
+    /**
+     * Which kind of token the caller believes it holds. When present, a token of
+     * the other purpose is refused; when absent either is accepted, as before.
+     */
+    purpose: z.enum(TOKEN_PURPOSES).optional(),
   })
   .strict();
 
@@ -169,8 +178,11 @@ export const memberCreationSchema = z
   .object({
     email,
     fullName: z.string().trim().min(2).max(120),
-    /** Members the plan allows besides the owner; the site derives it from the plan. */
-    maxMembers: z.number().int().min(0).max(100),
+    /**
+     * Accepted for compatibility with the site and IGNORED: the core derives the
+     * seats from the account's plan (`subscription-plan-limits.ts`).
+     */
+    maxMembers: z.number().int().min(0).max(100).optional(),
   })
   .strict();
 

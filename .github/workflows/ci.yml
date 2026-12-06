@@ -47,6 +47,7 @@ jobs:
       BACKUP_DATABASE_URL: postgresql://observatory_backup:backup@127.0.0.1:5432/observatorio_economico
       DATABASE_SSL: 'false'
       AUTH_MODE: disabled
+      ALLOW_INSECURE_AUTH_FOR_LOCAL: 'true'
       SWAGGER_ENABLED: 'false'
       METRICS_ENABLED: 'true'
 

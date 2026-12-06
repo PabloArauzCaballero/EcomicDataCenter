@@ -32,6 +32,7 @@ export function applyIntegrationEnvironment(overrides: Record<string, string> = 
   const environment: Record<string, string> = {
     NODE_ENV: 'test',
     AUTH_MODE: 'disabled',
+    ALLOW_INSECURE_AUTH_FOR_LOCAL: 'true',
     DATABASE_SSL: 'false',
     DATABASE_PROVISION_ON_BOOT: 'false',
     SNAPSHOT_REFRESH_ON_BOOT: 'false',

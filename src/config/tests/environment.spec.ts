@@ -2,6 +2,13 @@ import { getEnvironment, resetEnvironmentForTests } from '../environment';
 
 const originalEnvironment = process.env;
 
+/** The one way a workstation boots without an identity provider. */
+function allowLocalAuth(): void {
+  process.env.AUTH_MODE = 'disabled';
+  process.env.ALLOW_INSECURE_AUTH_FOR_LOCAL = 'true';
+  resetEnvironmentForTests();
+}
+
 describe('environment validation', () => {
   beforeEach(() => {
     process.env = {
@@ -16,17 +23,86 @@ describe('environment validation', () => {
     resetEnvironmentForTests();
   });
 
-  it('allows disabled auth in development', () => {
-    expect(getEnvironment().AUTH_MODE).toBe('disabled');
+  it('fails closed when nothing configures authentication', () => {
+    // The default mode is jwks, which needs its three settings: a deployment
+    // that forgot AUTH_MODE stops at boot instead of opening every route.
+    expect(() => getEnvironment()).toThrow(/AUTH_JWKS_URI/u);
+  });
+
+  describe('the impersonating mode and the subscription routes', () => {
+    it('refuses AUTH_MODE=disabled without the explicit local opt-in, whatever NODE_ENV says', () => {
+      for (const nodeEnv of ['development', 'test', 'production']) {
+        process.env.NODE_ENV = nodeEnv;
+        process.env.AUTH_MODE = 'disabled';
+        resetEnvironmentForTests();
+        expect(() => getEnvironment()).toThrow(/AUTH_MODE/u);
+      }
+    });
+
+    it('names the way out in the message', () => {
+      process.env.NODE_ENV = 'development';
+      process.env.AUTH_MODE = 'disabled';
+      resetEnvironmentForTests();
+      expect(() => getEnvironment()).toThrow(/ALLOW_INSECURE_AUTH_FOR_LOCAL=true/u);
+    });
+
+    it('allows disabled auth on a workstation that opts in', () => {
+      process.env.NODE_ENV = 'development';
+      process.env.AUTH_MODE = 'disabled';
+      process.env.ALLOW_INSECURE_AUTH_FOR_LOCAL = 'true';
+      resetEnvironmentForTests();
+      expect(getEnvironment().AUTH_MODE).toBe('disabled');
+    });
+
+    it('allows the opt-in under the test runner', () => {
+      process.env.NODE_ENV = 'test';
+      process.env.AUTH_MODE = 'disabled';
+      process.env.ALLOW_INSECURE_AUTH_FOR_LOCAL = 'true';
+      resetEnvironmentForTests();
+      expect(getEnvironment().AUTH_MODE).toBe('disabled');
+    });
+
+    it('never honours the opt-in in production', () => {
+      process.env.NODE_ENV = 'production';
+      process.env.AUTH_MODE = 'disabled';
+      process.env.ALLOW_INSECURE_AUTH_FOR_LOCAL = 'true';
+      process.env.DATABASE_MIGRATOR_URL = 'postgresql://migrator:test@localhost/db';
+      resetEnvironmentForTests();
+      expect(() => getEnvironment()).toThrow(/forbidden in production/u);
+    });
+
+    it('rejects the opt-in itself outside development and test, even with real auth', () => {
+      process.env.NODE_ENV = 'production';
+      process.env.AUTH_MODE = 'jwks';
+      process.env.AUTH_JWKS_URI = 'https://identity.example.test/jwks';
+      process.env.AUTH_ISSUER = 'https://identity.example.test/';
+      process.env.AUTH_AUDIENCE = 'observatory';
+      process.env.DATABASE_MIGRATOR_URL = 'postgresql://migrator:test@localhost/db';
+      process.env.ALLOW_INSECURE_AUTH_FOR_LOCAL = 'true';
+      resetEnvironmentForTests();
+      expect(() => getEnvironment()).toThrow(/ALLOW_INSECURE_AUTH_FOR_LOCAL/u);
+    });
+
+    it('accepts jwks with its issuer, audience and key set, in any NODE_ENV', () => {
+      process.env.NODE_ENV = 'development';
+      process.env.AUTH_MODE = 'jwks';
+      process.env.AUTH_JWKS_URI = 'https://identity.example.test/jwks';
+      process.env.AUTH_ISSUER = 'https://identity.example.test/';
+      process.env.AUTH_AUDIENCE = 'observatory';
+      resetEnvironmentForTests();
+      expect(getEnvironment().AUTH_MODE).toBe('jwks');
+    });
   });
 
   it('binds the port the hosting platform injects', () => {
+    allowLocalAuth();
     process.env.PORT = '10000';
     resetEnvironmentForTests();
     expect(getEnvironment().APP_PORT).toBe(10_000);
   });
 
   it('lets the platform port win over an explicit APP_PORT', () => {
+    allowLocalAuth();
     process.env.APP_PORT = '3000';
     process.env.PORT = '10000';
     resetEnvironmentForTests();
@@ -34,12 +110,14 @@ describe('environment validation', () => {
   });
 
   it('keeps APP_PORT when no platform port is injected', () => {
+    allowLocalAuth();
     process.env.APP_PORT = '4000';
     resetEnvironmentForTests();
     expect(getEnvironment().APP_PORT).toBe(4000);
   });
 
   it('applies bounded resource defaults', () => {
+    allowLocalAuth();
     const environment = getEnvironment();
     expect(environment.HTTP_REQUEST_TIMEOUT_MS).toBe(30_000);
     expect(environment.DATABASE_CONNECT_TIMEOUT_MS).toBe(5000);
@@ -48,6 +126,7 @@ describe('environment validation', () => {
 
   it('rejects disabled auth in production', () => {
     process.env.NODE_ENV = 'production';
+    process.env.AUTH_MODE = 'disabled';
     resetEnvironmentForTests();
     expect(() => getEnvironment()).toThrow();
   });

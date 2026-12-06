@@ -21,7 +21,7 @@ Los valores marcados como **presupuesto técnico** son límites defensivos del c
 |---|---|---|
 | Default-deny | Toda ruta no marcada `@Public()` exige token. | Activo |
 | Algoritmo JWT fijo | Solo RS256, con issuer y audience configurados. | Activo |
-| Producción sin auth desactivada | La configuración falla si `AUTH_MODE=disabled` en producción. | Activo |
+| Producción sin auth desactivada | La configuración falla si `AUTH_MODE=disabled` en producción, y fuera de producción sin `ALLOW_INSECURE_AUTH_FOR_LOCAL=true` (con `NODE_ENV` development/test). | Activo |
 | Mínimo privilegio DB | Migrator, writer y reader usan credenciales distintas. | Activo; prueba DB pendiente |
 | Secretos fuera del repositorio | `.env` ignorado y `.env.example` sin valores reales. | Activo |
 | Política de confidencialidad | Restringir por rol, estado y naturaleza del dato. | Pendiente institucional |

@@ -25,7 +25,7 @@ Los diagramas definen actores funcionales, pero no entidades de usuario, sesione
 
 Validar JWT RS256 con `issuer`, `audience`, expiración y JWKS. Aplicar guard global default-deny. Los roles reconocidos son `DATA_OFFICER`, `ANALYST` y `METHODOLOGY_STEWARD`.
 
-`DATA_OFFICER` debe incluir claim de organización. Producción rechaza `AUTH_MODE=disabled`.
+`DATA_OFFICER` debe incluir claim de organización. Producción rechaza `AUTH_MODE=disabled`; fuera de producción solo arranca con `ALLOW_INSECURE_AUTH_FOR_LOCAL=true` (2026-12-06, auditoría B1).
 
 ## Consecuencias
 
