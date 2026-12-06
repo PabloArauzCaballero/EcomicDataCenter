@@ -146,6 +146,9 @@ describeIntegration('seed recovery under injected failure', () => {
   it('refuses demo data in a production environment before writing anything', async () => {
     harness = await startAdminHarness({
       NODE_ENV: 'production',
+      // The harness opts in to local auth by default, and the schema refuses
+      // that opt-in under production: say it is off for this scenario.
+      ALLOW_INSECURE_AUTH_FOR_LOCAL: 'false',
       AUTH_MODE: 'agent_key',
       AGENT_INGESTION_KEY: 'k'.repeat(48),
       SWAGGER_ENABLED: 'false',

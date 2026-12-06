@@ -12,7 +12,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { FastifyRequest } from 'fastify';
 import { ACTOR_ROLES, type Actor } from '../../common/auth/actor';
-import { CurrentActor, Roles } from '../../common/auth/auth.decorators';
+import { AcceptsCollectorKey, CurrentActor, Roles } from '../../common/auth/auth.decorators';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
 import { AgentRegistryService } from './agent-registry.service';
 import { DailyAnalysisService } from './daily-analysis.service';
@@ -64,6 +64,7 @@ export class IntelligenceController {
   }
 
   @Post('agent-runs')
+  @AcceptsCollectorKey()
   @HttpCode(HttpStatus.OK)
   @Roles(ACTOR_ROLES.INGESTION_AGENT)
   @ApiOperation({ operationId: 'openAgentRun', summary: 'Open an agent execution' })
@@ -86,6 +87,7 @@ export class IntelligenceController {
   }
 
   @Post('agent-runs/:id/submissions')
+  @AcceptsCollectorKey()
   @HttpCode(HttpStatus.OK)
   @Roles(ACTOR_ROLES.INGESTION_AGENT)
   @ApiOperation({
@@ -148,6 +150,7 @@ export class IntelligenceController {
   }
 
   @Post('agent-runs/:id/completion')
+  @AcceptsCollectorKey()
   @HttpCode(HttpStatus.OK)
   @Roles(ACTOR_ROLES.INGESTION_AGENT)
   @ApiOperation({ operationId: 'completeAgentRun', summary: 'Close an agent execution' })

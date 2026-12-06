@@ -5652,18 +5652,30 @@ paths:
       - *id012
     post:
       operationId: addSubscriberMember
-      summary: Invite a member and answer its activation token once; 409 when the
-        e-mail is in use or the plan has no seat left
+      summary: 'Invite a member. Answers 202 with the same body ({data: {accepted,
+        inviteToken, inviteExpiresAt}}) whether or not the e-mail already belongs
+        to a customer; 409 only when the plan has no seat left, 429 INVITE_RATE_LIMIT
+        past ten invitations per account per 24 hours, 422 ACCOUNT_NOT_ENTITLED when
+        the account has no right now'
       tags:
       - Subscriptions
       responses:
-        '201':
+        '202':
           description: Successful operation
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SubscriberMemberInvitation'
+                  meta:
+                    type: object
+                    additionalProperties: true
+                additionalProperties: false
+                required:
+                - data
+                - meta
         '400':
           description: Invalid request
           content:
@@ -5689,19 +5701,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: Conflict
+          description: The plan has no seat left (details.reason LIMIT_REACHED)
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: Business rule violation
+          description: The account has no right now (code and details.reason ACCOUNT_NOT_ENTITLED)
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '429':
-          description: Rate limit exceeded
+          description: Too many invitations (code RATE_LIMITED, details.reason INVITE_RATE_LIMIT)
+            or the HTTP throttle
           content:
             application/json:
               schema:
@@ -5955,7 +5968,8 @@ paths:
   /api/v1/site/subscriptions/accounts/{subscriberAccountId}/api-keys:
     post:
       operationId: createSubscriberApiKey
-      summary: Mint an API key; the full key is answered once
+      summary: Mint an API key; the full key is answered once. 422 ACCOUNT_NOT_ENTITLED
+        when the account has no right now; 409 at the plan's key limit
       tags:
       - Subscriptions
       responses:
@@ -8433,7 +8447,9 @@ components:
           type: integer
           minimum: 1
           maximum: 100
-          default: 1
+          deprecated: true
+          description: 'Optional and IGNORED: the core derives the limit from the
+            account''s plan.'
       additionalProperties: false
       required:
       - label
@@ -8467,6 +8483,13 @@ components:
           type: string
           minLength: 1
           maxLength: 40
+        purpose:
+          type: string
+          enum:
+          - ACTIVATE
+          - RESET
+          description: 'Optional. The kind of token the caller believes it holds;
+            a token of the other purpose is refused. Absent: either is accepted.'
       additionalProperties: false
       required:
       - token
@@ -8644,11 +8667,33 @@ components:
           type: integer
           minimum: 0
           maximum: 100
+          deprecated: true
+          description: 'Optional and IGNORED: the core derives the seats from the
+            account''s plan.'
       additionalProperties: false
       required:
       - email
       - fullName
-      - maxMembers
+    SubscriberMemberInvitation:
+      type: object
+      properties:
+        accepted:
+          type: boolean
+          enum:
+          - true
+        inviteToken:
+          type: string
+          minLength: 43
+          maxLength: 43
+          description: 32 random bytes, base64url. Real when a member was created;
+            an unstored decoy when the e-mail already belongs to a customer. The two
+            cannot be told apart.
+        inviteExpiresAt: *id006
+      additionalProperties: false
+      required:
+      - accepted
+      - inviteToken
+      - inviteExpiresAt
     SubscriberPaymentInput:
       type: object
       properties:

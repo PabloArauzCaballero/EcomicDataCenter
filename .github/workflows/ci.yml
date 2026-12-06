@@ -146,7 +146,18 @@ jobs:
           INTEGRATION_DATABASE_URL: postgresql://observatory_migrator:migrator@127.0.0.1:5432/observatorio_economico
         run: yarn test:integration
       - name: Confirm mock seeds are rejected in production
-        run: AUTH_MODE=jwks AUTH_JWKS_URI=https://identity.example.test/jwks AUTH_ISSUER=https://identity.example.test/ AUTH_AUDIENCE=observatorio NODE_ENV=production yarn db:seed:mock && exit 1 || exit 0
+        # El trabajo hereda ALLOW_INSECURE_AUTH_FOR_LOCAL=true y METRICS_ENABLED=true,
+        # y ambos hacen fallar el esquema bajo NODE_ENV=production: el paso
+        # pasaba por esa razon y no porque la siembra de prueba se negara. Se
+        # anulan aqui y se exige el mensaje de la propia siembra.
+        run: |
+          if output=$(NODE_ENV=production ALLOW_INSECURE_AUTH_FOR_LOCAL=false METRICS_ENABLED=false AUTH_MODE=jwks AUTH_JWKS_URI=https://identity.example.test/jwks AUTH_ISSUER=https://identity.example.test/ AUTH_AUDIENCE=observatorio yarn db:seed:mock 2>&1); then
+            echo "$output"
+            echo "Mock seeds ran in production" >&2
+            exit 1
+          fi
+          echo "$output"
+          echo "$output" | grep -q "Mock seeds are forbidden in production"
       - run: yarn build
       - name: Build hardened runtime image
         run: docker build --target runtime -t observatorio-economico:${{ github.sha }} .

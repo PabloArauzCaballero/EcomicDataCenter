@@ -1,12 +1,12 @@
 import 'dotenv/config';
-import { getEnvironment } from '../../config/environment';
+import { getBatchEnvironment } from '../../config/environment';
 import { createMigrationRunner, withMigrationLock } from '../migration.runner';
 
 const BASELINE_PREFIX = '0009-';
 
 /** Verifies empty install, incremental upgrade, latest rollback and reapplication. */
 async function main(): Promise<void> {
-  const environment = getEnvironment();
+  const environment = getBatchEnvironment();
   if (environment.NODE_ENV === 'production') {
     throw new Error('Migration cycle verification is forbidden in production');
   }

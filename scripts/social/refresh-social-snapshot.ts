@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { getEnvironment } from '../../src/config/environment';
+import { getBatchEnvironment } from '../../src/config/environment';
 import { createWriterDatabase } from '../../src/database/database.factory';
 
 /**
@@ -29,7 +29,7 @@ interface RegisterSummary {
 }
 
 async function main(): Promise<void> {
-  const database = createWriterDatabase(getEnvironment());
+  const database = createWriterDatabase(getBatchEnvironment());
   try {
     await database.authenticate();
     await database.query('SET statement_timeout = 0');

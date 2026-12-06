@@ -9,22 +9,10 @@ import type { SubscriberSignInService } from '../subscriber-sign-in.service';
 import { issueToken } from '../subscription-secrets';
 import { memberCreationSchema, noticeClaimSchema } from '../subscription.schemas';
 import { ACCOUNT, MEMBER, fakeReply, fakeWriter, identity } from './subscription-fixtures';
+import { seatsWriter } from './subscription-seats-fixture';
 
 const ID = ACCOUNT.subscriber_account_id;
 const INVITE = { email: 'luis@example.org', fullName: 'Luis Mamani' };
-
-/**
- * Answers the seat count, the e-mail holders and the insert of `add`. The plan
- * decides the seats: `profesional` has three, so two members besides the owner.
- */
-function seatsWriter(active: number, holders: string[], planCode = 'profesional') {
-  return fakeWriter((sql) => {
-    if (sql.includes('FOR UPDATE OF a')) return [{ active: String(active), plan_code: planCode }];
-    if (sql.includes("'OWNER' AS holder")) return holders.map((holder) => ({ holder }));
-    if (sql.startsWith('INSERT INTO operations.subscriber_member')) return [MEMBER];
-    return [];
-  });
-}
 
 describe('members: seats and e-mails', () => {
   it('adds a member with its activation token while a seat is free', async () => {
@@ -106,38 +94,34 @@ describe('members: seats and e-mails', () => {
     expect(insert?.sql).toContain('password_hash = NULL');
   });
 
-  it('answers 404 for an unknown account and 409 with the reason otherwise', async () => {
+  it('answers 404 for an unknown account, 422 without a right, 409 and 429 with their reasons', async () => {
     const add = jest
       .fn()
       .mockResolvedValueOnce({ outcome: 'NO_ACCOUNT' })
-      .mockResolvedValueOnce({ outcome: 'EMAIL_IN_USE' })
+      .mockResolvedValueOnce({ outcome: 'NOT_ENTITLED' })
       .mockResolvedValueOnce({ outcome: 'LIMIT_REACHED', active: 2, maxMembers: 2 })
-      .mockResolvedValueOnce({ outcome: 'CREATED', member: MEMBER });
+      .mockResolvedValueOnce({ outcome: 'RATE_LIMITED', limit: 10 });
     const controller = new SiteSubscriberMembersController(
       identity,
-      {
-        add,
-      } as unknown as SubscriberMemberRepository,
+      { add } as unknown as SubscriberMemberRepository,
       {} as SubscriberSignInService,
     );
     const params = { subscriberAccountId: ID };
     await expect(controller.add(params, INVITE, 'r')).rejects.toBeInstanceOf(NotFoundError);
-    const inUse = controller.add(params, INVITE, 'r');
-    await expect(inUse).rejects.toMatchObject({ statusCode: 409 });
-    // The refusal does not say the address belongs to a customer, in words or in details.
-    await expect(inUse).rejects.not.toMatchObject({ details: { reason: 'EMAIL_IN_USE' } });
-    await expect(inUse).rejects.not.toThrow(/account|member already|belongs/iu);
+    await expect(controller.add(params, INVITE, 'r')).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'ACCOUNT_NOT_ENTITLED',
+      details: { reason: 'ACCOUNT_NOT_ENTITLED' },
+    });
     await expect(controller.add(params, INVITE, 'r')).rejects.toMatchObject({
       statusCode: 409,
       details: { reason: 'LIMIT_REACHED', active: 2, maxMembers: 2 },
     });
-    const created = await controller.add(params, INVITE, 'r');
-    expect(created.data).toMatchObject({
-      member: { memberId: MEMBER.subscriber_member_id, activated: true, sessionVersion: 3 },
+    await expect(controller.add(params, INVITE, 'r')).rejects.toMatchObject({
+      statusCode: 429,
+      code: 'RATE_LIMITED',
+      details: { reason: 'INVITE_RATE_LIMIT', limit: 10, windowHours: 24 },
     });
-    const data = created.data as { activationToken: string };
-    // The repository received the token's hash only, never the token.
-    expect(JSON.stringify(add.mock.calls[3])).not.toContain(data.activationToken);
   });
 
   it('lowercases the e-mail and accepts zero seats', () => {

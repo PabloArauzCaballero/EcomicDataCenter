@@ -23,7 +23,7 @@ for (const key of ['DATABASE_WRITER_URL', 'DATABASE_MIGRATOR_URL', 'DATABASE_REA
   if (url?.includes('-pooler')) process.env[key] = url.replace('-pooler', '');
 }
 
-const { getEnvironment } = await import('../src/config/environment.ts');
+const { getBatchEnvironment } = await import('../src/config/environment.ts');
 const { createWriterDatabase } = await import('../src/database/database.factory.ts');
 const { reconcileAgentBootstrap } =
   await import('../src/database/seeds/runners/boot-seed.agent-bootstrap.ts');
@@ -40,7 +40,7 @@ const { reconcileCompanyFilingArchive } =
 const { reconcileCompanyFilingTexts } =
   await import('../src/database/seeds/runners/boot-seed.company-filing-texts.ts');
 
-const database = createWriterDatabase(getEnvironment());
+const database = createWriterDatabase(getBatchEnvironment());
 await database.authenticate();
 console.log('destino:', new URL(process.env.DATABASE_WRITER_URL).hostname);
 

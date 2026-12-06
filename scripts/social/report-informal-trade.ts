@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { getEnvironment } from '../../src/config/environment';
+import { getBatchEnvironment } from '../../src/config/environment';
 import { createReaderDatabase } from '../../src/database/database.factory';
 
 /**
@@ -174,7 +174,7 @@ function gapPanel(rows: readonly GapRow[]): void {
 }
 
 async function main(): Promise<void> {
-  const database = createReaderDatabase(getEnvironment());
+  const database = createReaderDatabase(getBatchEnvironment());
   try {
     const [coverage] = await database.query(COVERAGE);
     const [mix] = await database.query(MIX);

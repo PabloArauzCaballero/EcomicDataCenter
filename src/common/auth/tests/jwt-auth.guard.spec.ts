@@ -6,6 +6,7 @@ import {
   HOSTED_COLLECTOR_ORGANIZATION_ID,
   HOSTED_COLLECTOR_SUBJECT,
 } from '../hosted-collector.actor';
+import { COLLECTOR_KEY_ROUTE } from '../auth.decorators';
 import { JwtAuthGuard } from '../jwt-auth.guard';
 
 const COLLECTOR_KEY = 'BiHDBaxsivqe4nT1UmWmL4qJgTArzPZAr6iN7WWs';
@@ -15,9 +16,14 @@ interface GuardedRequest {
   actor?: Actor;
 }
 
-const reflector = {
-  getAllAndOverride: (): undefined => undefined,
-} as unknown as Reflector;
+function createReflector(collectorKeyRoute = false): Reflector {
+  return {
+    getAllAndOverride: (key: string): boolean | undefined =>
+      key === COLLECTOR_KEY_ROUTE && collectorKeyRoute ? true : undefined,
+  } as unknown as Reflector;
+}
+
+const reflector = createReflector();
 
 function createContext(request: GuardedRequest): ExecutionContext {
   return {
@@ -31,8 +37,9 @@ function createGuard(
   mode: Environment['AUTH_MODE'],
   key?: string,
   allowInsecureLocal = mode === 'disabled',
+  routeReflector: Reflector = reflector,
 ): JwtAuthGuard {
-  return new JwtAuthGuard(reflector, {
+  return new JwtAuthGuard(routeReflector, {
     AUTH_MODE: mode,
     AGENT_INGESTION_KEY: key,
     ALLOW_INSECURE_AUTH_FOR_LOCAL: allowInsecureLocal,
@@ -117,5 +124,56 @@ describe('JwtAuthGuard', () => {
     await expect(createGuard('jwks').canActivate(createContext(requestWith()))).rejects.toThrow(
       'A valid bearer token is required',
     );
+  });
+
+  describe('shared collector key next to an identity provider (ADR 0016)', () => {
+    const ingestionRoute = createReflector(true);
+    const guardFor = (route: Reflector, key: string | undefined = COLLECTOR_KEY): JwtAuthGuard =>
+      createGuard('jwks', key, false, route);
+
+    it('admits the collector key on a route marked for ingestion, with the narrow identity', async () => {
+      const request = requestWith(`Bearer ${COLLECTOR_KEY}`);
+
+      await expect(guardFor(ingestionRoute).canActivate(createContext(request))).resolves.toBe(
+        true,
+      );
+
+      expect(request.actor).toEqual({
+        subject: HOSTED_COLLECTOR_SUBJECT,
+        roles: [ACTOR_ROLES.INGESTION_AGENT],
+        organizationId: HOSTED_COLLECTOR_ORGANIZATION_ID,
+      });
+    });
+
+    it('refuses the same key on every route that is not marked (accounts, payments, review)', async () => {
+      const request = requestWith(`Bearer ${COLLECTOR_KEY}`);
+
+      await expect(
+        guardFor(createReflector(false)).canActivate(createContext(request)),
+      ).rejects.toThrow('Authentication provider is not configured');
+      expect(request.actor).toBeUndefined();
+    });
+
+    it('does nothing for the key when none is configured', async () => {
+      const request = requestWith(`Bearer ${COLLECTOR_KEY}`);
+
+      await expect(
+        guardFor(ingestionRoute, undefined).canActivate(createContext(request)),
+      ).rejects.toThrow('Authentication provider is not configured');
+    });
+
+    it('rejects a wrong key of the same length on a marked route', async () => {
+      const forged = `Bearer ${'x'.repeat(COLLECTOR_KEY.length)}`;
+
+      await expect(
+        guardFor(ingestionRoute).canActivate(createContext(requestWith(forged))),
+      ).rejects.toThrow('Authentication provider is not configured');
+    });
+
+    it('still demands a bearer on a marked route when nothing is sent', async () => {
+      await expect(
+        guardFor(ingestionRoute).canActivate(createContext(requestWith())),
+      ).rejects.toThrow('A valid bearer token is required');
+    });
   });
 });

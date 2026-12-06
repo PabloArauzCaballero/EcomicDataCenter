@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { getEnvironment } from '../../src/config/environment';
+import { getBatchEnvironment } from '../../src/config/environment';
 import { createReaderDatabase } from '../../src/database/database.factory';
 
 /**
@@ -126,7 +126,7 @@ function verdict(row: BatchRow): string {
 }
 
 async function main(): Promise<void> {
-  const database = createReaderDatabase(getEnvironment());
+  const database = createReaderDatabase(getBatchEnvironment());
   try {
     const [rows] = await database.query(QUERY);
     const batches = rows as unknown as BatchRow[];

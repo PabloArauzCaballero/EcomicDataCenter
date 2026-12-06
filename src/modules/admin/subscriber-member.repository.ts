@@ -1,17 +1,23 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { QueryTypes, type Sequelize, type Transaction } from 'sequelize';
 import { WRITER_DATABASE } from '../../database/database.tokens';
+import { INVITES_PER_DAY, InviteAttemptWindow } from './subscriber-invite-limit';
 import { lockEmail, replaceToken, spendMemberTokens } from './subscriber-tokens';
+import { effectiveStatus, isEntitled } from './subscription-account-row';
 import { MEMBER_COLUMNS, type MemberRow } from './subscription-member-row';
 import { maxMembersFor } from './subscription-plan-limits';
 import type { StoredToken } from './subscription-secrets';
-import type { MemberCreation, PlanCode } from './subscription.schemas';
+import type { AccountStatus, MemberCreation, PlanCode } from './subscription.schemas';
 
 export type MemberAddition =
   | { readonly outcome: 'CREATED'; readonly member: MemberRow }
   | { readonly outcome: 'NO_ACCOUNT' }
+  /** The account has no right to the service right now: it may not invite anyone. */
+  | { readonly outcome: 'NOT_ENTITLED' }
   | { readonly outcome: 'EMAIL_IN_USE' }
-  | { readonly outcome: 'LIMIT_REACHED'; readonly active: number; readonly maxMembers: number };
+  | { readonly outcome: 'LIMIT_REACHED'; readonly active: number; readonly maxMembers: number }
+  /** Too many invitations in the last 24 hours; decided before the e-mail is looked at. */
+  | { readonly outcome: 'RATE_LIMITED'; readonly limit: number };
 
 const BY_ACCOUNT_AND_MEMBER = `subscriber_account_id = CAST(:subscriberAccountId AS uuid)
           AND subscriber_member_id = CAST(:memberId AS uuid)`;
@@ -28,6 +34,9 @@ const BY_ACCOUNT_AND_MEMBER = `subscriber_account_id = CAST(:subscriberAccountId
  */
 @Injectable()
 export class SubscriberMemberRepository {
+  /** Every invitation attempt of this process, the decoy ones included; see the class. */
+  private readonly attempts = new InviteAttemptWindow();
+
   constructor(@Inject(WRITER_DATABASE) private readonly writer: Sequelize) {}
 
   /** Every member of an account, oldest first; null when the account is unknown. */
@@ -57,10 +66,18 @@ export class SubscriberMemberRepository {
   /**
    * Adds a member and its activation token, or explains why not.
    *
-   * In one transaction: lock the account row (the seat count), lock the e-mail
-   * (the owner check), refuse an e-mail that names an owner or any member still
-   * ACTIVE, refuse when the plan's members besides the owner already exist, then
-   * insert. `input.maxMembers`, if the caller sent one, is ignored.
+   * In one transaction: lock the account row (the seat count), refuse an account
+   * with no right now, refuse when the plan's members besides the owner already
+   * exist, refuse past ten invitations in 24 hours, and only then lock the
+   * e-mail (the owner check), refuse an e-mail that names an owner or any member
+   * still ACTIVE, and insert. Everything before the e-mail check is decided
+   * without reading the e-mail, so none of those answers can tell a caller
+   * whether an address is a customer's. `input.maxMembers`, if the caller sent
+   * one, is ignored.
+   *
+   * `EMAIL_IN_USE` is for the controller to answer exactly like `CREATED` (a
+   * decoy token that was never stored): the transaction does the same number of
+   * statements either way, so the two cost about the same time.
    * An e-mail that names a REMOVED member reuses that row — the column is
    * unique and the writer cannot delete — as a fresh membership: moved to this
    * account, password cleared, session version raised, lock cleared.
@@ -69,12 +86,23 @@ export class SubscriberMemberRepository {
     subscriberAccountId: string,
     input: MemberCreation,
     token: StoredToken,
+    now: Date = new Date(),
   ): Promise<MemberAddition> {
     return this.writer.transaction(async (transaction) => {
-      const seats = await this.writer.query<{ active: string; plan_code: PlanCode }>(
+      const seats = await this.writer.query<{
+        active: string;
+        invited_recently: string;
+        plan_code: PlanCode;
+        status: AccountStatus;
+        paid_until: Date | null;
+      }>(
         `SELECT (SELECT COUNT(*) FROM operations.subscriber_member m
                   WHERE m.subscriber_account_id = a.subscriber_account_id
-                    AND m.status = 'ACTIVE')::text AS active, a.plan_code
+                    AND m.status = 'ACTIVE')::text AS active,
+                (SELECT COUNT(*) FROM operations.subscriber_member m
+                  WHERE m.subscriber_account_id = a.subscriber_account_id
+                    AND m.created_at > now() - interval '24 hours')::text AS invited_recently,
+                a.plan_code, a.status, a.paid_until
            FROM operations.subscriber_account a
           WHERE a.subscriber_account_id = CAST(:subscriberAccountId AS uuid)
           FOR UPDATE OF a`,
@@ -82,11 +110,22 @@ export class SubscriberMemberRepository {
       );
       const account = seats[0];
       if (!account) return { outcome: 'NO_ACCOUNT' } as const;
-      // The seat limit is answered before the e-mail is looked at, so a full
-      // account says the same thing whether or not the address is a customer's.
+      // Same rule as minting a key: an account with no right now invites no one.
+      if (!isEntitled(effectiveStatus(account.status, account.paid_until, now))) {
+        return { outcome: 'NOT_ENTITLED' } as const;
+      }
+      // The seat limit and the invitation limit are answered before the e-mail
+      // is looked at, so a full or throttled account says the same thing whether
+      // or not the address is a customer's.
       const active = Number(account.active);
       const maxMembers = maxMembersFor(account.plan_code);
       if (active >= maxMembers) return { outcome: 'LIMIT_REACHED', active, maxMembers } as const;
+      if (
+        Number(account.invited_recently) >= INVITES_PER_DAY ||
+        !this.attempts.tryRecord(subscriberAccountId, now.getTime())
+      ) {
+        return { outcome: 'RATE_LIMITED', limit: INVITES_PER_DAY } as const;
+      }
       await lockEmail(this.writer, transaction, input.email);
       const taken = await this.writer.query<{ holder: string }>(
         `SELECT 'OWNER' AS holder FROM operations.subscriber_account WHERE email = :email
@@ -94,8 +133,15 @@ export class SubscriberMemberRepository {
          SELECT status AS holder FROM operations.subscriber_member WHERE email = :email`,
         { type: QueryTypes.SELECT, transaction, replacements: { email: input.email } },
       );
-      if (taken.some((row) => row.holder !== 'REMOVED'))
+      if (taken.some((row) => row.holder !== 'REMOVED')) {
+        // Nothing is written, but three statements still run (the insert and the
+        // two token statements a real invitation costs) so that the answer does
+        // not arrive measurably sooner than a real one.
+        for (let padding = 0; padding < 3; padding += 1) {
+          await this.writer.query('SELECT 1', { type: QueryTypes.SELECT, transaction });
+        }
         return { outcome: 'EMAIL_IN_USE' } as const;
+      }
       const member = await this.upsert(subscriberAccountId, input, transaction);
       await replaceToken(
         this.writer,

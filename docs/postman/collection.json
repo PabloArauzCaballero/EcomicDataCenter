@@ -3402,7 +3402,7 @@
           "response": []
         },
         {
-          "name": "Invite a member and answer its activation token once; 409 when the e-mail is in use or the plan has no seat left",
+          "name": "Invite a member. Answers 202 with the same body ({data: {accepted, inviteToken, inviteExpiresAt}}) whether or not the e-mail already belongs to a customer; 409 only when the plan has no seat left, 429 INVITE_RATE_LIMIT past ten invitations per account per 24 hours, 422 ACCOUNT_NOT_ENTITLED when the account has no right now",
           "request": {
             "method": "POST",
             "header": [
@@ -3424,7 +3424,7 @@
                 "members"
               ]
             },
-            "description": "Invite a member and answer its activation token once; 409 when the e-mail is in use or the plan has no seat left",
+            "description": "Invite a member. Answers 202 with the same body ({data: {accepted, inviteToken, inviteExpiresAt}}) whether or not the e-mail already belongs to a customer; 409 only when the plan has no seat left, 429 INVITE_RATE_LIMIT past ten invitations per account per 24 hours, 422 ACCOUNT_NOT_ENTITLED when the account has no right now",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -3437,7 +3437,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"string\",\n  \"fullName\": \"string\",\n  \"maxMembers\": 0\n}",
+              "raw": "{\n  \"email\": \"string\",\n  \"fullName\": \"string\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3563,7 +3563,7 @@
           "response": []
         },
         {
-          "name": "Mint an API key; the full key is answered once",
+          "name": "Mint an API key; the full key is answered once. 422 ACCOUNT_NOT_ENTITLED when the account has no right now; 409 at the plan's key limit",
           "request": {
             "method": "POST",
             "header": [
@@ -3585,7 +3585,7 @@
                 "api-keys"
               ]
             },
-            "description": "Mint an API key; the full key is answered once",
+            "description": "Mint an API key; the full key is answered once. 422 ACCOUNT_NOT_ENTITLED when the account has no right now; 409 at the plan's key limit",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -3598,7 +3598,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"label\": \"string\",\n  \"maxActiveKeys\": 1\n}",
+              "raw": "{\n  \"label\": \"string\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3722,7 +3722,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"token\": \"string\",\n  \"password\": \"string\",\n  \"termsVersion\": \"string\"\n}",
+              "raw": "{\n  \"token\": \"string\",\n  \"password\": \"string\",\n  \"termsVersion\": \"string\",\n  \"purpose\": \"ACTIVATE\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
