@@ -1,4 +1,5 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
+import type { TokenPurpose } from './subscription.schemas';
 
 /**
  * The secrets a subscriber holds and the forms in which the register keeps them.
@@ -13,13 +14,29 @@ export const PASSWORD_MINIMUM_LENGTH = 10;
 export const API_KEY_PREFIX = 'obs_live_';
 /** How many leading characters of a key are kept in clear to tell keys apart. */
 export const API_KEY_VISIBLE_LENGTH = 16;
+/** An activation link: the customer may open the e-mail days after the operator sends it. */
 export const TOKEN_VALIDITY_DAYS = 7;
+/**
+ * A password-reset link. It opens a way past the password, so it is short: an
+ * hour is enough to read an e-mail and the window for a stolen link is small.
+ */
+export const RESET_TOKEN_VALIDITY_MINUTES = 60;
 
-const SCRYPT_COST = 16384;
+/**
+ * Cost of every NEW hash. OWASP's floor for scrypt is N=2^17 (r=8, p=1) or an
+ * equivalent trade; 2^15 is a step up from the 2^14 this register started with
+ * that stays affordable on the small hosts it runs on (about 32 MiB and some
+ * 100 ms per derivation). Hashes made at a lower cost keep verifying -- the
+ * cost travels inside each stored hash -- and are rewritten at the next
+ * successful sign-in (see `passwordNeedsRehash`).
+ */
+export const SCRYPT_COST = 32768;
 const SCRYPT_BLOCK_SIZE = 8;
 const SCRYPT_PARALLELISM = 1;
 const SCRYPT_KEY_LENGTH = 64;
 const SALT_BYTES = 16;
+/** Plain constant so the maximum memory of a derivation is explicit: 128 * N * r bytes. */
+const scryptMemory = (cost: number, blockSize: number) => 128 * cost * blockSize;
 
 function deriveKey(
   password: string,
@@ -42,7 +59,7 @@ export async function hashPassword(password: string): Promise<string> {
     N: SCRYPT_COST,
     r: SCRYPT_BLOCK_SIZE,
     p: SCRYPT_PARALLELISM,
-    maxmem: 64 * 1024 * 1024,
+    maxmem: 2 * scryptMemory(SCRYPT_COST, SCRYPT_BLOCK_SIZE) + 32 * 1024 * 1024,
   });
   return [
     'scrypt',
@@ -75,14 +92,37 @@ function decoy(): Promise<string> {
 export async function verifyPassword(password: string, stored: string | null): Promise<boolean> {
   const parsed = parseHash(stored) ?? parseHash(await decoy());
   if (!parsed) return false;
-  const derived = await deriveKey(password, parsed.salt, parsed.hash.length, {
+  const options = {
     N: parsed.cost,
     r: parsed.blockSize,
     p: parsed.parallelism,
-    maxmem: 256 * parsed.cost * parsed.blockSize + 32 * 1024 * 1024,
-  });
+    maxmem: 2 * scryptMemory(parsed.cost, parsed.blockSize) + 32 * 1024 * 1024,
+  };
+  const derived = await deriveKey(password, parsed.salt, parsed.hash.length, options);
+  // A hash made at a lower cost would verify faster than the decoy (which is at
+  // the current cost), and that gap would tell a caller which e-mails have an
+  // account. Pad the work up to the current cost with throw-away derivations.
+  if (parsed.cost < SCRYPT_COST && SCRYPT_COST % parsed.cost === 0) {
+    for (let pad = SCRYPT_COST / parsed.cost - 1; pad > 0; pad -= 1) {
+      await deriveKey(password, parsed.salt, 32, options);
+    }
+  }
   const matches = derived.length === parsed.hash.length && timingSafeEqual(derived, parsed.hash);
   return matches && parseHash(stored) !== null;
+}
+
+/**
+ * Whether a stored hash was made with weaker parameters than a new one would
+ * get, so the caller should rewrite it while it holds the plain password.
+ */
+export function passwordNeedsRehash(stored: string | null): boolean {
+  const parsed = parseHash(stored);
+  return (
+    parsed !== null &&
+    (parsed.cost < SCRYPT_COST ||
+      parsed.blockSize < SCRYPT_BLOCK_SIZE ||
+      parsed.parallelism < SCRYPT_PARALLELISM)
+  );
 }
 
 interface ParsedHash {
@@ -145,9 +185,23 @@ export function storedForm(token: IssuedToken): StoredToken {
   return { hash: token.hash, expiresAt: token.expiresAt };
 }
 
-/** A single-use activation or reset token, valid for seven days from `now`. */
-export function issueToken(now: Date = new Date()): IssuedToken {
+/** How long a token of each purpose lives, in milliseconds. */
+export function tokenLifetimeMs(purpose: TokenPurpose): number {
+  return purpose === 'RESET'
+    ? RESET_TOKEN_VALIDITY_MINUTES * 60 * 1000
+    : TOKEN_VALIDITY_DAYS * 24 * 60 * 60 * 1000;
+}
+
+/**
+ * A single-use token from `now`: seven days for an ACTIVATE link, one hour for
+ * a RESET link. Defaults to ACTIVATE, the only purpose that existed before the
+ * two lived differently.
+ */
+export function issueToken(
+  now: Date = new Date(),
+  purpose: TokenPurpose = 'ACTIVATE',
+): IssuedToken {
   const token = randomBytes(32).toString('base64url');
-  const expiresAt = new Date(now.getTime() + TOKEN_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
+  const expiresAt = new Date(now.getTime() + tokenLifetimeMs(purpose));
   return { token, hash: sha256Hex(token), expiresAt };
 }

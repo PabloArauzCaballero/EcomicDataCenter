@@ -83,7 +83,23 @@ const environmentSchema = z
     // `agent_key` authenticates one hosted collector with a shared secret when
     // no identity provider exists. It grants the ingestion role alone; see ADR
     // 0016 for the boundary that makes a single long-lived credential tolerable.
-    AUTH_MODE: z.enum(['disabled', 'jwks', 'agent_key']).default('disabled'),
+    //
+    // The default is `jwks`, so a deployment that forgets the variable fails to
+    // boot ("AUTH_JWKS_URI is required") instead of opening every route. The
+    // subscription and billing routes are always mounted (they live in the admin
+    // module), so `disabled` -- which impersonates every role, including the
+    // ones that record payments -- is never a safe default anywhere a second
+    // machine can reach the port. See ALLOW_INSECURE_AUTH_FOR_LOCAL below.
+    AUTH_MODE: z.enum(['disabled', 'jwks', 'agent_key']).default('jwks'),
+    /**
+     * The explicit opt-in that makes `AUTH_MODE=disabled` bootable.
+     *
+     * Valid only with NODE_ENV=development or test: it exists for a workstation
+     * or the CI runner, never for a server. A deployment platform that ships
+     * `AUTH_MODE=disabled` as a leftover default now stops at boot instead of
+     * serving payment and account routes to anyone who reaches the port.
+     */
+    ALLOW_INSECURE_AUTH_FOR_LOCAL: booleanFromString,
     // Long enough that guessing is not a threat model. Never logged: Pino
     // redacts `req.headers.authorization`, which is where it travels.
     AGENT_INGESTION_KEY: optional(z.string().min(32)),
@@ -188,11 +204,35 @@ const environmentSchema = z
       .default('ERROR'),
   })
   .superRefine((environment, context) => {
-    if (environment.NODE_ENV === 'production' && environment.AUTH_MODE === 'disabled') {
+    if (environment.AUTH_MODE === 'disabled') {
+      if (environment.NODE_ENV === 'production') {
+        context.addIssue({
+          code: 'custom',
+          path: ['AUTH_MODE'],
+          message: 'AUTH_MODE=disabled is forbidden in production',
+        });
+      } else if (!environment.ALLOW_INSECURE_AUTH_FOR_LOCAL) {
+        // The subscription module is always mounted, and `disabled` hands every
+        // caller the roles that record payments and read customers.
+        context.addIssue({
+          code: 'custom',
+          path: ['AUTH_MODE'],
+          message:
+            'AUTH_MODE=disabled leaves the subscription and payment routes open to any caller; ' +
+            'use AUTH_MODE=jwks (AUTH_JWKS_URI, AUTH_ISSUER, AUTH_AUDIENCE), or on a local ' +
+            'workstation set ALLOW_INSECURE_AUTH_FOR_LOCAL=true',
+        });
+      }
+    }
+    if (
+      environment.ALLOW_INSECURE_AUTH_FOR_LOCAL &&
+      environment.NODE_ENV !== 'development' &&
+      environment.NODE_ENV !== 'test'
+    ) {
       context.addIssue({
         code: 'custom',
-        path: ['AUTH_MODE'],
-        message: 'AUTH_MODE=disabled is forbidden in production',
+        path: ['ALLOW_INSECURE_AUTH_FOR_LOCAL'],
+        message: 'ALLOW_INSECURE_AUTH_FOR_LOCAL is only valid with NODE_ENV=development or test',
       });
     }
     if (environment.NODE_ENV === 'production' && environment.SWAGGER_ENABLED) {

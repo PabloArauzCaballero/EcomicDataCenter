@@ -34,6 +34,15 @@ export class JwtAuthGuard implements CanActivate {
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(ENVIRONMENT) private readonly environment: Environment,
   ) {
+    // Second line of defence behind the environment schema: `disabled` hands
+    // every caller every role (payments and customer data included), so the
+    // guard refuses to exist in that mode without the explicit local opt-in,
+    // even if something built an Environment without going through validation.
+    if (environment.AUTH_MODE === 'disabled' && !environment.ALLOW_INSECURE_AUTH_FOR_LOCAL) {
+      throw new Error(
+        'AUTH_MODE=disabled requires ALLOW_INSECURE_AUTH_FOR_LOCAL=true (local development only)',
+      );
+    }
     if (environment.AUTH_MODE === 'jwks' && environment.AUTH_JWKS_URI) {
       this.jwks = jwksClient({
         jwksUri: environment.AUTH_JWKS_URI,

@@ -3,7 +3,7 @@
 ## Convenciones
 
 - Base: `/api/v1`.
-- Autenticación: bearer JWT RS256 validado por JWKS, `issuer` y `audience`; `AUTH_MODE=disabled` solo es admisible en desarrollo y pruebas.
+- Autenticación: bearer JWT RS256 validado por JWKS, `issuer` y `audience`; `AUTH_MODE=disabled` solo arranca con `NODE_ENV=development|test` y `ALLOW_INSECURE_AUTH_FOR_LOCAL=true` (el valor por defecto es `jwks`).
 - Roles: `DATA_OFFICER`, `ANALYST`, `METHODOLOGY_STEWARD`.
 - Errores: sobre común `{ error: { code, message, details? }, requestId }`.
 - Paginación: `page` desde 1 y `pageSize` máximo 200.

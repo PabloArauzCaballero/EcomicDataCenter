@@ -129,7 +129,7 @@ El override `docker-compose.local.yml` publica PostgreSQL solamente en `127.0.0.
 
 El token debe incluir los claims configurados en `AUTH_ROLE_CLAIM` y `AUTH_ORGANIZATION_CLAIM`.
 
-`AUTH_MODE=disabled` está permitido únicamente fuera de producción. La validación de entorno rechaza ese modo en producción.
+El modo por defecto es `AUTH_MODE=jwks` y exige `AUTH_JWKS_URI`, `AUTH_ISSUER` y `AUTH_AUDIENCE`: sin ellos el proceso no arranca. Las rutas de suscripciones y pagos viven siempre en el módulo de administración, así que el modo `disabled` (que concede todos los roles) **solo** arranca en una estación de trabajo con `NODE_ENV=development` (o `test`) **y** `ALLOW_INSECURE_AUTH_FOR_LOCAL=true`; `yarn local:env` escribe ese par. En producción se rechaza siempre. `AUTH_MODE=agent_key` (un colector alojado, ADR 0016) concede solo el rol de ingesta: las rutas de cuentas y pagos le responden 403.
 
 ## Calidad
 

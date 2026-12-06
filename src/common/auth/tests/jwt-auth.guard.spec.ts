@@ -27,10 +27,15 @@ function createContext(request: GuardedRequest): ExecutionContext {
   } as unknown as ExecutionContext;
 }
 
-function createGuard(mode: Environment['AUTH_MODE'], key?: string): JwtAuthGuard {
+function createGuard(
+  mode: Environment['AUTH_MODE'],
+  key?: string,
+  allowInsecureLocal = mode === 'disabled',
+): JwtAuthGuard {
   return new JwtAuthGuard(reflector, {
     AUTH_MODE: mode,
     AGENT_INGESTION_KEY: key,
+    ALLOW_INSECURE_AUTH_FOR_LOCAL: allowInsecureLocal,
   } as unknown as Environment);
 }
 
@@ -91,6 +96,21 @@ describe('JwtAuthGuard', () => {
     await createGuard('disabled').canActivate(createContext(request));
 
     expect(request.actor?.roles).toEqual(Object.values(ACTOR_ROLES));
+  });
+
+  it('refuses to be built in the impersonating mode without the explicit local opt-in', () => {
+    expect(() => createGuard('disabled', undefined, false)).toThrow(
+      'ALLOW_INSECURE_AUTH_FOR_LOCAL',
+    );
+  });
+
+  it('never gives the collector key the roles that record payments or read customers', async () => {
+    const request = requestWith(`Bearer ${COLLECTOR_KEY}`);
+
+    await createGuard('agent_key', COLLECTOR_KEY).canActivate(createContext(request));
+
+    expect(request.actor?.roles).not.toContain(ACTOR_ROLES.SUBSCRIPTION_ADMIN);
+    expect(request.actor?.roles).not.toContain(ACTOR_ROLES.SITE_SUBSCRIPTIONS);
   });
 
   it('rejects an anonymous caller when a real identity provider is configured', async () => {

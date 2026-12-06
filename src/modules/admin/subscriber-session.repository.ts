@@ -164,6 +164,28 @@ export class SubscriberSessionRepository {
   }
 
   /**
+   * Swaps a hash made with weaker scrypt parameters for one at the current cost.
+   *
+   * Only when the stored hash is still the one that was verified, so a password
+   * changed meanwhile is never overwritten by the old one; the session version
+   * is untouched, because the password itself did not change.
+   */
+  async upgradePasswordHash(
+    kind: PrincipalKind,
+    id: string,
+    previousHash: string,
+    upgradedHash: string,
+  ): Promise<void> {
+    const { table, key } = PRINCIPAL_TABLES[kind];
+    await this.writer.query(
+      `UPDATE ${table}
+          SET password_hash = :upgradedHash
+        WHERE ${key} = CAST(:id AS uuid) AND password_hash = :previousHash`,
+      { type: QueryTypes.UPDATE, replacements: { id, previousHash, upgradedHash } },
+    );
+  }
+
+  /**
    * Ends every session the site issued for an account by raising its
    * `session_version`; with `members`, those of all its members as well, in the
    * same transaction. Returns the account as it now stands, or null if unknown.

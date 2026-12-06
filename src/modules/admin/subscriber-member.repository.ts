@@ -3,14 +3,15 @@ import { QueryTypes, type Sequelize, type Transaction } from 'sequelize';
 import { WRITER_DATABASE } from '../../database/database.tokens';
 import { lockEmail, replaceToken, spendMemberTokens } from './subscriber-tokens';
 import { MEMBER_COLUMNS, type MemberRow } from './subscription-member-row';
+import { maxMembersFor } from './subscription-plan-limits';
 import type { StoredToken } from './subscription-secrets';
-import type { MemberCreation } from './subscription.schemas';
+import type { MemberCreation, PlanCode } from './subscription.schemas';
 
 export type MemberAddition =
   | { readonly outcome: 'CREATED'; readonly member: MemberRow }
   | { readonly outcome: 'NO_ACCOUNT' }
   | { readonly outcome: 'EMAIL_IN_USE' }
-  | { readonly outcome: 'LIMIT_REACHED'; readonly active: number };
+  | { readonly outcome: 'LIMIT_REACHED'; readonly active: number; readonly maxMembers: number };
 
 const BY_ACCOUNT_AND_MEMBER = `subscriber_account_id = CAST(:subscriberAccountId AS uuid)
           AND subscriber_member_id = CAST(:memberId AS uuid)`;
@@ -20,9 +21,10 @@ const BY_ACCOUNT_AND_MEMBER = `subscriber_account_id = CAST(:subscriberAccountId
  *
  * A member signs in with its own e-mail and password, under its own lock and
  * session version, and sees the owner's account. The owner counts as one user
- * of the plan; how many members the plan allows is the site's figure, passed
- * in, and checked under the account's row lock so two invitations cannot both
- * take the last seat. Nothing here logs.
+ * of the plan; how many members the plan allows is the core's own figure, read
+ * from the plan stored on the account (never from the caller), and checked under
+ * the account's row lock so two invitations cannot both take the last seat.
+ * Nothing here logs.
  */
 @Injectable()
 export class SubscriberMemberRepository {
@@ -57,7 +59,8 @@ export class SubscriberMemberRepository {
    *
    * In one transaction: lock the account row (the seat count), lock the e-mail
    * (the owner check), refuse an e-mail that names an owner or any member still
-   * ACTIVE, refuse when `maxMembers` ACTIVE members already exist, then insert.
+   * ACTIVE, refuse when the plan's members besides the owner already exist, then
+   * insert. `input.maxMembers`, if the caller sent one, is ignored.
    * An e-mail that names a REMOVED member reuses that row — the column is
    * unique and the writer cannot delete — as a fresh membership: moved to this
    * account, password cleared, session version raised, lock cleared.
@@ -68,10 +71,10 @@ export class SubscriberMemberRepository {
     token: StoredToken,
   ): Promise<MemberAddition> {
     return this.writer.transaction(async (transaction) => {
-      const seats = await this.writer.query<{ active: string }>(
+      const seats = await this.writer.query<{ active: string; plan_code: PlanCode }>(
         `SELECT (SELECT COUNT(*) FROM operations.subscriber_member m
                   WHERE m.subscriber_account_id = a.subscriber_account_id
-                    AND m.status = 'ACTIVE')::text AS active
+                    AND m.status = 'ACTIVE')::text AS active, a.plan_code
            FROM operations.subscriber_account a
           WHERE a.subscriber_account_id = CAST(:subscriberAccountId AS uuid)
           FOR UPDATE OF a`,
@@ -79,6 +82,11 @@ export class SubscriberMemberRepository {
       );
       const account = seats[0];
       if (!account) return { outcome: 'NO_ACCOUNT' } as const;
+      // The seat limit is answered before the e-mail is looked at, so a full
+      // account says the same thing whether or not the address is a customer's.
+      const active = Number(account.active);
+      const maxMembers = maxMembersFor(account.plan_code);
+      if (active >= maxMembers) return { outcome: 'LIMIT_REACHED', active, maxMembers } as const;
       await lockEmail(this.writer, transaction, input.email);
       const taken = await this.writer.query<{ holder: string }>(
         `SELECT 'OWNER' AS holder FROM operations.subscriber_account WHERE email = :email
@@ -88,8 +96,6 @@ export class SubscriberMemberRepository {
       );
       if (taken.some((row) => row.holder !== 'REMOVED'))
         return { outcome: 'EMAIL_IN_USE' } as const;
-      const active = Number(account.active);
-      if (active >= input.maxMembers) return { outcome: 'LIMIT_REACHED', active } as const;
       const member = await this.upsert(subscriberAccountId, input, transaction);
       await replaceToken(
         this.writer,
