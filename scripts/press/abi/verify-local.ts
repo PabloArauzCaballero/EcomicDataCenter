@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { getEnvironment } from '../../../src/config/environment';
+import { getBatchEnvironment } from '../../../src/config/environment';
 import { createMigrationRunner } from '../../../src/database/migration.runner';
 import { runBootSeeds } from '../../../src/database/seeds/runners/run-boot-seeds';
 
@@ -15,7 +15,7 @@ async function main(): Promise<void> {
     ALLOW_INSECURE_AUTH_FOR_LOCAL: 'true',
     ADMIN_ENVIRONMENT_ID: 'abi-local-test',
   });
-  const { database, migrator } = await createMigrationRunner(getEnvironment());
+  const { database, migrator } = await createMigrationRunner(getBatchEnvironment());
   try {
     console.log('ABI isolated database: applying migrations');
     await migrator.up();

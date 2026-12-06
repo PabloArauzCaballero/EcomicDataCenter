@@ -3,6 +3,8 @@ export type ErrorCode =
   | 'NOT_FOUND'
   | 'CONFLICT'
   | 'BUSINESS_RULE_VIOLATION'
+  | 'ACCOUNT_NOT_ENTITLED'
+  | 'RATE_LIMITED'
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'
   | 'INFRASTRUCTURE_ERROR';
@@ -47,6 +49,25 @@ export class ConflictError extends ApplicationError {
 export class BusinessRuleError extends ApplicationError {
   constructor(message: string, details?: Readonly<Record<string, unknown>>) {
     super('BUSINESS_RULE_VIOLATION', message, 422, details);
+  }
+}
+
+/**
+ * The account has no right to the service right now (pending, suspended,
+ * cancelled or lapsed past its grace). It has its own stable `code` so a caller
+ * can tell it from any other business rule without reading `details`;
+ * `details.reason` carries the same value and stays for callers that read it.
+ */
+export class AccountNotEntitledError extends ApplicationError {
+  constructor(message: string) {
+    super('ACCOUNT_NOT_ENTITLED', message, 422, { reason: 'ACCOUNT_NOT_ENTITLED' });
+  }
+}
+
+/** A caller exceeded a limit the application itself enforces (not the HTTP throttle). */
+export class RateLimitedError extends ApplicationError {
+  constructor(message: string, details?: Readonly<Record<string, unknown>>) {
+    super('RATE_LIMITED', message, 429, details);
   }
 }
 

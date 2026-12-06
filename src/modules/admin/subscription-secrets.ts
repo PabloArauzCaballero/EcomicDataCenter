@@ -23,16 +23,22 @@ export const TOKEN_VALIDITY_DAYS = 7;
 export const RESET_TOKEN_VALIDITY_MINUTES = 60;
 
 /**
- * Cost of every NEW hash. OWASP's floor for scrypt is N=2^17 (r=8, p=1) or an
- * equivalent trade; 2^15 is a step up from the 2^14 this register started with
- * that stays affordable on the small hosts it runs on (about 32 MiB and some
- * 100 ms per derivation). Hashes made at a lower cost keep verifying -- the
- * cost travels inside each stored hash -- and are rewritten at the next
- * successful sign-in (see `passwordNeedsRehash`).
+ * Cost of every NEW hash: N=2^15, r=8, p=3. OWASP lists this pair as an
+ * equivalent of its first choice (N=2^17, r=8, p=1) and the reason to take it is
+ * memory: a derivation holds 128 * N * r bytes, so 2^15 is 32 MiB where 2^17 is
+ * 128 MiB, and Node runs four derivations at once on its thread pool -- 512 MiB
+ * of RAM on the small shared hosts this register runs on, against 128 MiB here. Time
+ * measured on the 16 GB development PC (median of five, `scryptSync`): the old
+ * N=2^15/p=1 took 86 ms, this one takes 246 ms, N=2^17/p=1 takes 418 ms.
+ *
+ * Hashes made at a lower cost keep verifying -- the parameters travel inside
+ * each stored hash -- and are rewritten at the next successful sign-in (see
+ * `passwordNeedsRehash`), which is also how the 2^15/p=1 hashes written by the
+ * previous version of this file move up.
  */
 export const SCRYPT_COST = 32768;
 const SCRYPT_BLOCK_SIZE = 8;
-const SCRYPT_PARALLELISM = 1;
+export const SCRYPT_PARALLELISM = 3;
 const SCRYPT_KEY_LENGTH = 64;
 const SALT_BYTES = 16;
 /** Plain constant so the maximum memory of a derivation is explicit: 128 * N * r bytes. */
@@ -102,8 +108,11 @@ export async function verifyPassword(password: string, stored: string | null): P
   // A hash made at a lower cost would verify faster than the decoy (which is at
   // the current cost), and that gap would tell a caller which e-mails have an
   // account. Pad the work up to the current cost with throw-away derivations.
-  if (parsed.cost < SCRYPT_COST && SCRYPT_COST % parsed.cost === 0) {
-    for (let pad = SCRYPT_COST / parsed.cost - 1; pad > 0; pad -= 1) {
+  // The work of one derivation is proportional to N * r * p.
+  const work = parsed.cost * parsed.blockSize * parsed.parallelism;
+  const currentWork = SCRYPT_COST * SCRYPT_BLOCK_SIZE * SCRYPT_PARALLELISM;
+  if (work < currentWork && currentWork % work === 0) {
+    for (let pad = currentWork / work - 1; pad > 0; pad -= 1) {
       await deriveKey(password, parsed.salt, 32, options);
     }
   }

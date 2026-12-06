@@ -22,9 +22,9 @@ const migrated = spawnSync('npx', ['tsx', 'src/database/cli/migrate.ts'], {
 if (migrated.status !== 0) throw new Error('las migraciones no se aplicaron');
 console.log('migraciones al día');
 
-const { getEnvironment } = await import('../src/config/environment.ts');
+const { getBatchEnvironment } = await import('../src/config/environment.ts');
 const { createWriterDatabase } = await import('../src/database/database.factory.ts');
-const database = createWriterDatabase(getEnvironment());
+const database = createWriterDatabase(getBatchEnvironment());
 try {
   await database.query('SET statement_timeout = 0');
   const started = Date.now();

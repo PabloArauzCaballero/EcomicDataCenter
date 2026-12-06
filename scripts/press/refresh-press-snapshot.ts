@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { getEnvironment } from '../../src/config/environment';
+import { getBatchEnvironment } from '../../src/config/environment';
 import { createWriterDatabase } from '../../src/database/database.factory';
 
 /**
@@ -13,7 +13,7 @@ import { createWriterDatabase } from '../../src/database/database.factory';
  * Run with `yarn press:refresh`.
  */
 async function main(): Promise<void> {
-  const database = createWriterDatabase(getEnvironment());
+  const database = createWriterDatabase(getBatchEnvironment());
   try {
     await database.authenticate();
     /*

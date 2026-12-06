@@ -156,7 +156,8 @@ export class SubscriberKeyRepository {
     return this.writer.transaction(async (transaction) => {
       const accounts = await this.writer.query<AccountRow>(
         `SELECT ${ACCOUNT_COLUMNS} FROM operations.subscriber_account
-          WHERE subscriber_account_id = CAST(:subscriberAccountId AS uuid)`,
+          WHERE subscriber_account_id = CAST(:subscriberAccountId AS uuid)
+          FOR SHARE`,
         { type: QueryTypes.SELECT, transaction, replacements: { subscriberAccountId } },
       );
       const account = accounts[0];
@@ -166,7 +167,9 @@ export class SubscriberKeyRepository {
         return { outcome: 'NOT_ENTITLED', used } as const;
       }
       const used = await this.increment(subscriberAccountId, usageKind, amount, transaction);
-      return used === null ? ({ outcome: 'NO_ACCOUNT' } as const) : { outcome: 'RECORDED', used };
+      return used === null
+        ? ({ outcome: 'NO_ACCOUNT' } as const)
+        : ({ outcome: 'RECORDED', used } as const);
     });
   }
 

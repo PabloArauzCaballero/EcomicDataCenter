@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import type { Transaction } from 'sequelize';
-import { getEnvironment } from '../../../config/environment';
+import { getBatchEnvironment } from '../../../config/environment';
 import { createWriterDatabase } from '../../database.factory';
 import { reconcileAgentBootstrap } from './boot-seed.agent-bootstrap';
 import { reconcileSourceSchedules } from './boot-seed.source-schedules';
@@ -200,7 +200,7 @@ const SEEDING_STATEMENT_CEILING_MS = 3_600_000;
 /** Reconciles the minimum non-secret catalog required by every environment. */
 export async function runBootSeeds(only?: Catalogue): Promise<void> {
   const wanted = (name: Catalogue): boolean => only === undefined || only === name;
-  const environment = getEnvironment();
+  const environment = getBatchEnvironment();
   /*
    * Provisioning runs under its own statement ceiling, not the request one.
    *

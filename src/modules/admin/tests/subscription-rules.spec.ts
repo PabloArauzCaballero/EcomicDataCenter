@@ -28,7 +28,7 @@ const DAY = 24 * 60 * 60 * 1000;
 describe('subscriber passwords', () => {
   it('hashes as scrypt$N$r$p$salt$hash and verifies the same password', async () => {
     const stored = await hashPassword('correct horse battery');
-    expect(stored).toMatch(/^scrypt\$32768\$8\$1\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/u);
+    expect(stored).toMatch(/^scrypt\$32768\$8\$3\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/u);
     await expect(verifyPassword('correct horse battery', stored)).resolves.toBe(true);
   });
 

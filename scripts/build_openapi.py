@@ -586,7 +586,8 @@ schemas["SubscriberSessionInput"] = obj({
 }, ("email", "password"))
 schemas["SubscriberApiKeyInput"] = obj({
     "label": {"type": "string", "minLength": 1, "maxLength": 80},
-    "maxActiveKeys": {"type": "integer", "minimum": 1, "maximum": 100, "default": 1},
+    "maxActiveKeys": {"type": "integer", "minimum": 1, "maximum": 100, "deprecated": True,
+                      "description": "Optional and IGNORED: the core derives the limit from the account's plan."},
 }, ("label",))
 schemas["SubscriberPasswordInput"] = obj({
     "currentPassword": {"type": "string", "minLength": 1, "maxLength": 200},
@@ -596,6 +597,8 @@ schemas["SubscriberActivationInput"] = obj({
     "token": {"type": "string", "minLength": 16, "maxLength": 200},
     "password": {"type": "string", "minLength": 10, "maxLength": 200},
     "termsVersion": {"type": "string", "minLength": 1, "maxLength": 40},
+    "purpose": {"type": "string", "enum": ["ACTIVATE", "RESET"],
+                "description": "Optional. The kind of token the caller believes it holds; a token of the other purpose is refused. Absent: either is accepted."},
 }, ("token", "password", "termsVersion"))
 schemas["SubscriberUsageInput"] = obj({
     "subscriberAccountId": UUID,
@@ -642,8 +645,15 @@ schemas["SubscriberNoticeClaimInput"] = obj({
 schemas["SubscriberMemberInput"] = obj({
     "email": {"type": "string", "format": "email", "maxLength": 200},
     "fullName": {"type": "string", "minLength": 2, "maxLength": 120},
-    "maxMembers": {"type": "integer", "minimum": 0, "maximum": 100},
-}, ("email", "fullName", "maxMembers"))
+    "maxMembers": {"type": "integer", "minimum": 0, "maximum": 100, "deprecated": True,
+                   "description": "Optional and IGNORED: the core derives the seats from the account's plan."},
+}, ("email", "fullName"))
+schemas["SubscriberMemberInvitation"] = obj({
+    "accepted": {"type": "boolean", "enum": [True]},
+    "inviteToken": {"type": "string", "minLength": 43, "maxLength": 43,
+                    "description": "32 random bytes, base64url. Real when a member was created; an unstored decoy when the e-mail already belongs to a customer. The two cannot be told apart."},
+    "inviteExpiresAt": DATETIME,
+}, ("accepted", "inviteToken", "inviteExpiresAt"))
 schemas["SubscriberPaymentInput"] = obj({
     "amountBob": {"type": "number", "exclusiveMinimum": True, "minimum": 0, "maximum": 9999999999.99},
     "coversUntil": {"type": "string", "format": "date"},
@@ -682,8 +692,13 @@ paths[f"{SITE_SUBS_PATH}/notices/release"] = {"post": with_status(operation(
 paths[f"{SITE_SUBS_PATH}/accounts/{{subscriberAccountId}}/members"] = {
     "get": with_responses(operation("listSubscriberMembers", "Members of an account, oldest first",
                                     SUBS_TAG, SITE_SUBS, parameters=[SUBS_ACCOUNT_PARAM]), {"404": "Unknown account"}),
-    "post": with_responses(with_status(operation("addSubscriberMember", "Invite a member and answer its activation token once; 409 when the e-mail is in use or the plan has no seat left",
-                                                 SUBS_TAG, SITE_SUBS, "SubscriberMemberInput", [SUBS_ACCOUNT_PARAM]), "201", "Member added"), {"404": "Unknown account"}),
+    "post": with_responses(with_status(operation("addSubscriberMember", "Invite a member. Answers 202 with the same body ({data: {accepted, inviteToken, inviteExpiresAt}}) whether or not the e-mail already belongs to a customer; 409 only when the plan has no seat left, 429 INVITE_RATE_LIMIT past ten invitations per account per 24 hours, 422 ACCOUNT_NOT_ENTITLED when the account has no right now",
+                                                 SUBS_TAG, SITE_SUBS, "SubscriberMemberInput", [SUBS_ACCOUNT_PARAM],
+                                                 response_schema=obj({"data": ref("SubscriberMemberInvitation"), "meta": {"type": "object", "additionalProperties": True}}, ("data", "meta"))),
+                                   "202", "Invitation accepted"),
+                           {"404": "Unknown account", "409": "The plan has no seat left (details.reason LIMIT_REACHED)",
+                            "422": "The account has no right now (code and details.reason ACCOUNT_NOT_ENTITLED)",
+                            "429": "Too many invitations (code RATE_LIMITED, details.reason INVITE_RATE_LIMIT) or the HTTP throttle"}),
 }
 paths[f"{SITE_SUBS_PATH}/accounts/{{subscriberAccountId}}/members/{{memberId}}"] = {"get": with_responses(operation(
     "getSubscriberMember", "One member, with its status and sessionVersion",
@@ -696,7 +711,7 @@ paths[f"{SITE_SUBS_PATH}/accounts/{{subscriberAccountId}}/members/{{memberId}}/p
     SUBS_TAG, SITE_SUBS, "SubscriberPasswordInput", [SUBS_ACCOUNT_PARAM, SUBS_MEMBER_PARAM]), "204", "Password changed"),
     {"404": "Unknown member"})}
 paths[f"{SITE_SUBS_PATH}/accounts/{{subscriberAccountId}}/api-keys"] = {"post": with_status(operation(
-    "createSubscriberApiKey", "Mint an API key; the full key is answered once",
+    "createSubscriberApiKey", "Mint an API key; the full key is answered once. 422 ACCOUNT_NOT_ENTITLED when the account has no right now; 409 at the plan's key limit",
     SUBS_TAG, SITE_SUBS, "SubscriberApiKeyInput", [SUBS_ACCOUNT_PARAM]), "201", "Key created")}
 paths[f"{SITE_SUBS_PATH}/accounts/{{subscriberAccountId}}/api-keys/{{apiKeyId}}/revoke"] = {"post": with_status(operation(
     "revokeSubscriberApiKey", "Revoke one API key", SUBS_TAG, SITE_SUBS, parameters=[

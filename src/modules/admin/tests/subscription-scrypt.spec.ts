@@ -6,7 +6,7 @@ import * as secrets from '../subscription-secrets';
 import { ACCOUNT, fakeWriter } from './subscription-fixtures';
 
 /** Counts derivations, so the work a verification costs can be asserted, not timed. */
-const derivations: Array<{ N: number }> = [];
+const derivations: Array<{ N: number; r: number; p: number }> = [];
 jest.mock('node:crypto', () => {
   const actual = jest.requireActual<typeof nodeCrypto>('node:crypto');
   return {
@@ -15,10 +15,10 @@ jest.mock('node:crypto', () => {
       password: string,
       salt: Buffer,
       keyLength: number,
-      options: { N: number },
+      options: { N: number; r: number; p: number },
       callback: (error: Error | null, derived: Buffer) => void,
     ) => {
-      derivations.push({ N: options.N });
+      derivations.push({ N: options.N, r: options.r, p: options.p });
       return actual.scrypt(password, salt, keyLength, options as never, callback);
     },
   };
@@ -27,29 +27,34 @@ jest.mock('node:crypto', () => {
 const PASSWORD = 'una-clave-larga';
 
 /** A hash as this register wrote them before the cost went up: scrypt$16384$8$1$salt$hash. */
-function legacyHash(password: string, cost = 16384): string {
+function legacyHash(password: string, cost = 16384, parallelism = 1): string {
   const salt = randomBytes(16);
   const derived = scryptSync(password.normalize('NFKC'), salt, 64, {
     N: cost,
     r: 8,
-    p: 1,
+    p: parallelism,
     maxmem: 64 * 1024 * 1024,
   });
-  return ['scrypt', cost, 8, 1, salt.toString('base64'), derived.toString('base64')].join('$');
+  return ['scrypt', cost, 8, parallelism, salt.toString('base64'), derived.toString('base64')].join(
+    '$',
+  );
 }
 
-/** Total scrypt work, in units of one derivation at the current cost. */
-const work = () => derivations.reduce((total, { N }) => total + N, 0) / secrets.SCRYPT_COST;
+/** Total scrypt work (proportional to N * r * p), in units of one derivation at the current cost. */
+const work = () =>
+  derivations.reduce((total, { N, r, p }) => total + N * r * p, 0) /
+  (secrets.SCRYPT_COST * 8 * secrets.SCRYPT_PARALLELISM);
 
 beforeEach(() => {
   derivations.length = 0;
 });
 
 describe('scrypt cost', () => {
-  it('hashes new passwords at N=2^15', async () => {
+  it('hashes new passwords at N=2^15, r=8, p=3 (the OWASP-listed memory-light pair)', async () => {
     expect(secrets.SCRYPT_COST).toBe(32768);
+    expect(secrets.SCRYPT_PARALLELISM).toBe(3);
     const stored = await secrets.hashPassword(PASSWORD);
-    expect(stored.startsWith('scrypt$32768$8$1$')).toBe(true);
+    expect(stored.startsWith('scrypt$32768$8$3$')).toBe(true);
     expect(secrets.passwordNeedsRehash(stored)).toBe(false);
   });
 
@@ -61,6 +66,14 @@ describe('scrypt cost', () => {
     expect(secrets.passwordNeedsRehash(old)).toBe(true);
   });
 
+  it('flags the hash this register wrote before p went to 3, and still verifies it', async () => {
+    const previous = legacyHash(PASSWORD, 32768, 1);
+    expect(previous.startsWith('scrypt$32768$8$1$')).toBe(true);
+    expect(secrets.passwordNeedsRehash(previous)).toBe(true);
+    await expect(secrets.verifyPassword(PASSWORD, previous)).resolves.toBe(true);
+    await expect(secrets.verifyPassword('otra-clave-xx', previous)).resolves.toBe(false);
+  });
+
   it('does not flag an absent or malformed hash', () => {
     expect(secrets.passwordNeedsRehash(null)).toBe(false);
     expect(secrets.passwordNeedsRehash('plain-text')).toBe(false);
@@ -69,6 +82,7 @@ describe('scrypt cost', () => {
   it('costs the same work for an old hash, a new one and an unknown account', async () => {
     const fresh = await secrets.hashPassword(PASSWORD);
     const old = legacyHash(PASSWORD);
+    const previous = legacyHash(PASSWORD, 32768, 1);
     await secrets.verifyPassword('x'.repeat(12), null); // builds the decoy once
     derivations.length = 0;
 
@@ -80,11 +94,15 @@ describe('scrypt cost', () => {
     derivations.length = 0;
     await secrets.verifyPassword(PASSWORD, old);
     const legacy = work();
+    derivations.length = 0;
+    await secrets.verifyPassword(PASSWORD, previous);
+    const previousCost = work();
 
     // Otherwise the faster one would tell a caller which e-mails have an account.
     expect(unknown).toBe(1);
     expect(current).toBe(1);
     expect(legacy).toBe(1);
+    expect(previousCost).toBe(1);
   });
 });
 

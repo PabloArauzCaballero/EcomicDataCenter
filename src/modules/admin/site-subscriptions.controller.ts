@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ACTOR_ROLES } from '../../common/auth/actor';
 import { Roles } from '../../common/auth/auth.decorators';
 import {
-  BusinessRuleError,
+  AccountNotEntitledError,
   ConflictError,
   NotFoundError,
 } from '../../common/errors/application.error';
@@ -146,9 +146,9 @@ export class SiteSubscriptionsController {
     });
     if (result.outcome === 'NO_ACCOUNT') throw new NotFoundError('Subscriber account', id);
     if (result.outcome === 'NOT_ENTITLED') {
-      throw new BusinessRuleError('The account has no active plan, so it cannot create API keys', {
-        reason: 'ACCOUNT_NOT_ENTITLED',
-      });
+      throw new AccountNotEntitledError(
+        'The account has no active plan, so it cannot create API keys',
+      );
     }
     if (result.outcome === 'LIMIT_REACHED') {
       throw new ConflictError('The account already holds its maximum of active keys', {
