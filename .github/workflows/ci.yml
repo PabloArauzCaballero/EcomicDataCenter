@@ -2,16 +2,21 @@ name: backend-quality
 
 on:
   workflow_dispatch:
+  # Todo PR, sea cual sea su rama destino (dev, test o main).
   pull_request:
+  # `dev` y `test` son las ramas que se despliegan: un cambio que ya entro
+  # tambien tiene que quedar comprobado, no solo el que esta en un PR.
   push:
-    branches: [main]
+    branches: [main, dev, test]
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Un PR nuevo cancela su corrida anterior; un push a dev/test NO: cada fusion
+  # tiene que quedar con su propio veredicto (apilan PR y se fusionan seguidos).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   quality:
@@ -99,26 +104,43 @@ jobs:
           GRANT CONNECT, CREATE ON DATABASE observatorio_economico TO backend_migrator;
           GRANT CONNECT ON DATABASE observatorio_economico TO backend_writer, backend_reader, backup_operator;
           SQL
-      - run: yarn format:check
-      - run: yarn lint
-      - run: yarn typecheck
-      - run: yarn quality:files
-      - run: yarn quality:syntax
-      - run: yarn quality:naming
-      - run: yarn quality:imports
-      - run: yarn quality:diagrams
-      - run: yarn quality:clean-code
-      - run: yarn quality:architecture
-      - run: yarn quality:physical-model
-      - run: yarn quality:seeds
-      - run: yarn quality:persistence
-      - run: yarn quality:use-cases
-      - run: yarn quality:security
-      - run: yarn quality:async-scope
-      - run: yarn quality:operations
-      - run: yarn quality:project
-      - run: yarn quality:openapi
-      - run: yarn quality:routes
+      # El formato es la comprobacion de menor gravedad y la primera del flujo. Si
+      # cortara aqui, ocultaba lint, tipos, pruebas, migraciones y build (el 1-sep
+      # dejo en rojo este paso y 47 pasos dejaron de correr sin que nadie lo viera).
+      # Por eso no corta: sigue, y el paso `Enforce formatting` del final hace
+      # fallar el trabajo si el formato estaba mal. Lint, tipos y pruebas SI cortan.
+      - name: Check formatting
+        id: format-check
+        continue-on-error: true
+        run: yarn format:check
+      # Lint, tipos y `quality:*` son comprobaciones ESTATICAS e independientes de la
+      # base y de las pruebas: que una falle no tiene por que ocultar Jest,
+      # migraciones, privilegios, seeds, integracion ni build. Ninguna corta; las
+      # tres siguen, y `Enforce static gates` (al final) hace fallar el trabajo si
+      # alguna fallo. Lo que SI corta es lo que depende del paso anterior: pruebas,
+      # migraciones, seeds, integracion y build.
+      - name: Lint
+        id: lint
+        continue-on-error: true
+        run: yarn lint
+      - name: Typecheck
+        id: typecheck
+        continue-on-error: true
+        run: yarn typecheck
+      - name: Static quality gates
+        id: static-gates
+        continue-on-error: true
+        run: |
+          failed=0
+          for gate in files syntax naming imports diagrams clean-code architecture physical-model seeds persistence use-cases security async-scope operations project openapi routes; do
+            echo "::group::yarn quality:${gate}"
+            yarn "quality:${gate}" || {
+              failed=1
+              echo "::error title=quality:${gate}::yarn quality:${gate} fallo"
+            }
+            echo "::endgroup::"
+          done
+          exit "${failed}"
       - name: Test common and configuration
         run: yarn jest src/common src/config --runInBand --passWithNoTests
       - name: Test database
@@ -136,7 +158,12 @@ jobs:
       - name: Verify migration install, upgrade and rollback cycle
         run: yarn db:verify:migrations
       - run: yarn db:migrate
+      # Es una aserción sobre los grants, no un requisito para sembrar ni compilar:
+      # si falla no debe ocultar seeds, integración, build ni OpenAPI. Lo hace
+      # fallar `Enforce static gates` al final.
       - name: Verify PostgreSQL privilege matrix
+        id: privileges
+        continue-on-error: true
         run: sh scripts/verify_database_privileges.sh
       - run: yarn db:seed:boot && yarn db:seed:boot
       - run: yarn db:seed:mock && yarn db:seed:mock
@@ -210,6 +237,18 @@ jobs:
       - name: Enforce full local Docker workflow
         if: steps.local-docker.outcome == 'failure'
         run: exit 1
+      - name: Enforce static gates
+        if: >-
+          always() && (
+          steps.format-check.outcome == 'failure' ||
+          steps.lint.outcome == 'failure' ||
+          steps.typecheck.outcome == 'failure' ||
+          steps.static-gates.outcome == 'failure' ||
+          steps.privileges.outcome == 'failure')
+        run: |
+          echo "format=${{ steps.format-check.outcome }} lint=${{ steps.lint.outcome }} typecheck=${{ steps.typecheck.outcome }} quality=${{ steps.static-gates.outcome }} privileges=${{ steps.privileges.outcome }}"
+          echo '::error title=Static gates::Fallo al menos uno de format:check, lint, typecheck, quality:* o la matriz de privilegios. El resto del flujo se ejecuto igualmente; vea los pasos Check formatting, Lint, Typecheck y Static quality gates.'
+          exit 1
       - name: Stop full local Docker stack
         if: always()
         run: docker compose down --volumes --remove-orphans
