@@ -2,9 +2,12 @@ name: backend-quality
 
 on:
   workflow_dispatch:
+  # Todo PR, sea cual sea su rama destino (dev, test o main).
   pull_request:
+  # `dev` y `test` son las ramas que se despliegan: un cambio que ya entro
+  # tambien tiene que quedar comprobado, no solo el que esta en un PR.
   push:
-    branches: [main]
+    branches: [main, dev, test]
 
 permissions:
   contents: read
@@ -98,7 +101,15 @@ jobs:
           GRANT CONNECT, CREATE ON DATABASE observatorio_economico TO backend_migrator;
           GRANT CONNECT ON DATABASE observatorio_economico TO backend_writer, backend_reader, backup_operator;
           SQL
-      - run: yarn format:check
+      # El formato es la comprobacion de menor gravedad y la primera del flujo. Si
+      # cortara aqui, ocultaba lint, tipos, pruebas, migraciones y build (el 1-sep
+      # dejo en rojo este paso y 47 pasos dejaron de correr sin que nadie lo viera).
+      # Por eso no corta: sigue, y el paso `Enforce formatting` del final hace
+      # fallar el trabajo si el formato estaba mal. Lint, tipos y pruebas SI cortan.
+      - name: Check formatting
+        id: format-check
+        continue-on-error: true
+        run: yarn format:check
       - run: yarn lint
       - run: yarn typecheck
       - run: yarn quality:files
@@ -198,6 +209,11 @@ jobs:
       - name: Enforce full local Docker workflow
         if: steps.local-docker.outcome == 'failure'
         run: exit 1
+      - name: Enforce formatting
+        if: always() && steps.format-check.outcome == 'failure'
+        run: |
+          echo '::error title=Formatting::yarn format:check fallo. El resto del flujo se ejecuto igualmente; ejecute `yarn prettier --write` sobre los archivos indicados en el paso Check formatting.'
+          exit 1
       - name: Stop full local Docker stack
         if: always()
         run: docker compose down --volumes --remove-orphans
