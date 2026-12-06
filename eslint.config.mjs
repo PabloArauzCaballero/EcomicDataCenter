@@ -33,7 +33,10 @@ const separatelyValidatedJavaScript = [
   'eslint.config.mjs',
   'jest.config.cjs',
   'scripts/**/*.cjs',
+  'scripts/**/*.js',
   'scripts/**/*.mjs',
+  'docs/**/*.js',
+  'docs/**/*.mjs',
 ];
 
 export default tseslint.config(
