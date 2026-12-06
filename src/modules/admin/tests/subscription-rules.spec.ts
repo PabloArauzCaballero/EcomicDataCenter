@@ -171,18 +171,23 @@ describe('payment and account rules', () => {
   });
 
   it('accepts bolivianos with at most two decimals', () => {
-    expect(paymentSchema.safeParse({ amountBob: 150.5, coversUntil: '2026-11-30' }).success).toBe(
-      true,
-    );
-    expect(paymentSchema.safeParse({ amountBob: 0.07, coversUntil: '2026-11-30' }).success).toBe(
-      true,
-    );
-    expect(paymentSchema.safeParse({ amountBob: 1.005, coversUntil: '2026-11-30' }).success).toBe(
-      false,
-    );
-    expect(paymentSchema.safeParse({ amountBob: 10, coversUntil: '30/11/2026' }).success).toBe(
-      false,
-    );
+    const pay = (amountBob: number) => paymentSchema.safeParse({ amountBob, reference: 'QR-1' });
+    expect(pay(150.5).success).toBe(true);
+    expect(pay(0.07).success).toBe(true);
+    expect(pay(1.005).success).toBe(false);
+    expect(
+      paymentSchema.safeParse({ amountBob: 10, reference: 'QR-1', coversUntil: '30/11/2026' })
+        .success,
+    ).toBe(false);
+  });
+
+  it('requires the bank reference and lets the covered day be left out', () => {
+    expect(paymentSchema.safeParse({ amountBob: 350 }).success).toBe(false);
+    expect(paymentSchema.safeParse({ amountBob: 350, reference: '   ' }).success).toBe(false);
+    expect(paymentSchema.parse({ amountBob: 350, reference: ' QR-1 ' })).toMatchObject({
+      reference: 'QR-1',
+      confirmAmountMismatch: false,
+    });
   });
 
   it('lowercases the e-mail of a new account and bounds the trial', () => {
