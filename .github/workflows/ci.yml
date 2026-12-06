@@ -14,7 +14,9 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Un PR nuevo cancela su corrida anterior; un push a dev/test NO: cada fusion
+  # tiene que quedar con su propio veredicto (apilan PR y se fusionan seguidos).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   quality:
@@ -110,25 +112,34 @@ jobs:
         id: format-check
         continue-on-error: true
         run: yarn format:check
-      - run: yarn lint
-      - run: yarn typecheck
-      - run: yarn quality:files
-      - run: yarn quality:syntax
-      - run: yarn quality:naming
-      - run: yarn quality:imports
-      - run: yarn quality:diagrams
-      - run: yarn quality:clean-code
-      - run: yarn quality:architecture
-      - run: yarn quality:physical-model
-      - run: yarn quality:seeds
-      - run: yarn quality:persistence
-      - run: yarn quality:use-cases
-      - run: yarn quality:security
-      - run: yarn quality:async-scope
-      - run: yarn quality:operations
-      - run: yarn quality:project
-      - run: yarn quality:openapi
-      - run: yarn quality:routes
+      # Lint, tipos y `quality:*` son comprobaciones ESTATICAS e independientes de la
+      # base y de las pruebas: que una falle no tiene por que ocultar Jest,
+      # migraciones, privilegios, seeds, integracion ni build. Ninguna corta; las
+      # tres siguen, y `Enforce static gates` (al final) hace fallar el trabajo si
+      # alguna fallo. Lo que SI corta es lo que depende del paso anterior: pruebas,
+      # migraciones, seeds, integracion y build.
+      - name: Lint
+        id: lint
+        continue-on-error: true
+        run: yarn lint
+      - name: Typecheck
+        id: typecheck
+        continue-on-error: true
+        run: yarn typecheck
+      - name: Static quality gates
+        id: static-gates
+        continue-on-error: true
+        run: |
+          failed=0
+          for gate in files syntax naming imports diagrams clean-code architecture physical-model seeds persistence use-cases security async-scope operations project openapi routes; do
+            echo "::group::yarn quality:${gate}"
+            yarn "quality:${gate}" || {
+              failed=1
+              echo "::error title=quality:${gate}::yarn quality:${gate} fallo"
+            }
+            echo "::endgroup::"
+          done
+          exit "${failed}"
       - name: Test common and configuration
         run: yarn jest src/common src/config --runInBand --passWithNoTests
       - name: Test database
@@ -209,10 +220,16 @@ jobs:
       - name: Enforce full local Docker workflow
         if: steps.local-docker.outcome == 'failure'
         run: exit 1
-      - name: Enforce formatting
-        if: always() && steps.format-check.outcome == 'failure'
+      - name: Enforce static gates
+        if: >-
+          always() && (
+          steps.format-check.outcome == 'failure' ||
+          steps.lint.outcome == 'failure' ||
+          steps.typecheck.outcome == 'failure' ||
+          steps.static-gates.outcome == 'failure')
         run: |
-          echo '::error title=Formatting::yarn format:check fallo. El resto del flujo se ejecuto igualmente; ejecute `yarn prettier --write` sobre los archivos indicados en el paso Check formatting.'
+          echo "format=${{ steps.format-check.outcome }} lint=${{ steps.lint.outcome }} typecheck=${{ steps.typecheck.outcome }} quality=${{ steps.static-gates.outcome }}"
+          echo '::error title=Static gates::Fallo al menos uno de format:check, lint, typecheck o quality:*. El resto del flujo se ejecuto igualmente; vea los pasos Check formatting, Lint, Typecheck y Static quality gates.'
           exit 1
       - name: Stop full local Docker stack
         if: always()
