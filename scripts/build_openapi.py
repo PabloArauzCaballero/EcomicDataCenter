@@ -624,6 +624,7 @@ schemas["SubscriberAccountUpdateInput"] = obj({
     "taxId": {"type": "string", "maxLength": 40, "nullable": True},
     "organization": {"type": "string", "maxLength": 160, "nullable": True},
     "unlock": {"type": "boolean", "enum": [True], "description": "Clears the owner's sign-in lock and failure count."},
+    "reason": {"type": "string", "minLength": 3, "maxLength": 300, "description": "Why the plan or state changes; kept in the account history."},
 })
 schemas["SubscriberProfileInput"] = obj({
     "organization": {"type": "string", "maxLength": 160, "nullable": True},
@@ -646,9 +647,14 @@ schemas["SubscriberMemberInput"] = obj({
 }, ("email", "fullName", "maxMembers"))
 schemas["SubscriberPaymentInput"] = obj({
     "amountBob": {"type": "number", "exclusiveMinimum": True, "minimum": 0, "maximum": 9999999999.99},
-    "coversUntil": {"type": "string", "format": "date"},
-    "reference": {"type": "string", "maxLength": 200, "nullable": True},
-}, ("amountBob", "coversUntil"))
+    "reference": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Bank or QR transaction number; unique, compared without case or spaces."},
+    "coversUntil": {"type": "string", "format": "date", "description": "Optional override of the covered day: not past, at most 13 months ahead. The core computes it from the plan otherwise."},
+    "confirmAmountMismatch": {"type": "boolean", "default": False, "description": "Required to record an amount that differs from the plan list price."},
+    "reason": {"type": "string", "minLength": 3, "maxLength": 300},
+}, ("amountBob", "reference"))
+schemas["SubscriberPaymentVoidInput"] = obj({
+    "reason": {"type": "string", "minLength": 3, "maxLength": 300},
+}, ("reason",))
 schemas["SubscriberTokenInput"] = obj({
     "purpose": {"type": "string", "enum": ["ACTIVATE", "RESET"]},
 }, ("purpose",))
@@ -739,9 +745,18 @@ paths[f"{ADMIN_SUBS_PATH}/accounts/{{subscriberAccountId}}/members"] = {"get": w
 paths[f"{ADMIN_SUBS_PATH}/accounts/{{subscriberAccountId}}/payments"] = {
     "get": operation("listSubscriberPayments", "Payments of one account, newest first",
                      SUBS_TAG, SUBS_ADMIN, parameters=[SUBS_ACCOUNT_PARAM]),
-    "post": with_status(operation("recordSubscriberPayment", "Record a payment; the account becomes ACTIVE and paid_until moves to the end of the covered day in La Paz, never back",
+    "post": with_responses(with_status(operation("recordSubscriberPayment", "Record a payment; the core computes the period (one or twelve months from the later of paid_until and today in La Paz). A PENDING, TRIAL or ACTIVE account becomes ACTIVE, a SUSPENDED or CANCELLED one keeps its state and the answer carries a notice. 409 PAYMENT_REFERENCE_DUPLICATE for a reference already recorded; 422 PAYMENT_AMOUNT_MISMATCH unless confirmAmountMismatch",
                                   SUBS_TAG, SUBS_ADMIN, "SubscriberPaymentInput", [SUBS_ACCOUNT_PARAM]), "201", "Payment recorded"),
+                           {"404": "Unknown account"}),
 }
+paths[f"{ADMIN_SUBS_PATH}/accounts/{{subscriberAccountId}}/payments/{{subscriberPaymentId}}/void"] = {"post": with_responses(with_status(operation(
+    "voidSubscriberPayment", "Reverse a payment with a linked negative ledger row and recompute paid_until and state from the ledger; 409 PAYMENT_ALREADY_VOIDED the second time",
+    SUBS_TAG, SUBS_ADMIN, "SubscriberPaymentVoidInput",
+    [SUBS_ACCOUNT_PARAM, {"name": "subscriberPaymentId", "in": "path", "required": True, "schema": UUID}]), "201", "Payment reversed"),
+    {"404": "Unknown account or payment"})}
+paths[f"{ADMIN_SUBS_PATH}/accounts/{{subscriberAccountId}}/events"] = {"get": with_responses(operation(
+    "listSubscriberAccountEvents", "History of plan, state and payment changes of one account, newest first, with old and new values, actor and reason",
+    SUBS_TAG, SUBS_ADMIN, parameters=[SUBS_ACCOUNT_PARAM]), {"404": "Unknown account"})}
 paths[f"{ADMIN_SUBS_PATH}/accounts/{{subscriberAccountId}}/tokens"] = {"post": with_status(operation(
     "issueSubscriberToken", "Issue a one-time activation or reset token, answered once; earlier unused ones of the same purpose stop working",
     SUBS_TAG, SUBS_ADMIN, "SubscriberTokenInput", [SUBS_ACCOUNT_PARAM]), "201", "Token issued")}

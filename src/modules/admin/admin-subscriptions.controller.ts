@@ -21,9 +21,10 @@ import { DeploymentIdentity } from './deployment-identity';
 import { answer } from './subscription-envelope';
 import { SubscriberAdminRepository } from './subscriber-admin.repository';
 import { SubscriberMemberRepository } from './subscriber-member.repository';
-import { SubscriberPaymentRepository, type PaymentRow } from './subscriber-payment.repository';
+import { assertVoided, paymentNotice, toEventItem, toPaymentItem } from './subscriber-payment-view';
+import { SubscriberPaymentRepository } from './subscriber-payment.repository';
 import { SubscriberSessionRepository } from './subscriber-session.repository';
-import { endOfLaPazDay, toAccountSummary } from './subscription-account-row';
+import { toAccountSummary } from './subscription-account-row';
 import { toMemberSummary } from './subscription-member-row';
 import { issueToken, storedForm } from './subscription-secrets';
 import {
@@ -31,30 +32,22 @@ import {
   accountListQuerySchema,
   accountParamsSchema,
   accountUpdateSchema,
+  paymentParamsSchema,
   paymentSchema,
+  paymentVoidSchema,
   tokenRequestSchema,
   USAGE_KINDS,
   type AccountCreation,
   type AccountListQuery,
   type AccountUpdate,
   type Payment,
+  type PaymentVoid,
   type TokenRequest,
 } from './subscription.schemas';
 
 type AccountParams = { subscriberAccountId: string };
+type PaymentParams = { subscriberAccountId: string; subscriberPaymentId: string };
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-function toPaymentItem(row: PaymentRow) {
-  return {
-    subscriberPaymentId: row.subscriber_payment_id,
-    subscriberAccountId: row.subscriber_account_id,
-    amountBob: row.amount_bob,
-    coversUntil: row.covers_until,
-    reference: row.reference,
-    recordedBy: row.recorded_by,
-    recordedAt: row.recorded_at.toISOString(),
-  };
-}
 
 /**
  * The operator's console over paying subscribers.
@@ -143,9 +136,10 @@ export class AdminSubscriptionsController {
   async update(
     @Param(new ZodValidationPipe(accountParamsSchema)) params: AccountParams,
     @Body(new ZodValidationPipe(accountUpdateSchema)) change: AccountUpdate,
+    @CurrentActor() actor: Actor,
     @RequestId() requestId: string,
   ): Promise<AdminEnvelope<unknown>> {
-    const account = await this.register.update(params.subscriberAccountId, change);
+    const account = await this.register.update(params.subscriberAccountId, change, actor.subject);
     if (!account) throw new NotFoundError('Subscriber account', params.subscriberAccountId);
     return answer(this.identity, { account: toAccountSummary(account) }, requestId);
   }
@@ -153,7 +147,10 @@ export class AdminSubscriptionsController {
   @Post('accounts/:subscriberAccountId/payments')
   @HttpCode(HttpStatus.CREATED)
   @Roles(ACTOR_ROLES.SUBSCRIPTION_ADMIN)
-  @ApiOperation({ operationId: 'recordSubscriberPayment', summary: 'Record a payment' })
+  @ApiOperation({
+    operationId: 'recordSubscriberPayment',
+    summary: 'Record a payment; the core computes the period it buys',
+  })
   async recordPayment(
     @Param(new ZodValidationPipe(accountParamsSchema)) params: AccountParams,
     @Body(new ZodValidationPipe(paymentSchema)) payment: Payment,
@@ -163,13 +160,43 @@ export class AdminSubscriptionsController {
     const result = await this.ledger.recordPayment(
       params.subscriberAccountId,
       payment,
-      endOfLaPazDay(payment.coversUntil),
       actor.subject,
     );
     if (!result) throw new NotFoundError('Subscriber account', params.subscriberAccountId);
     return answer(
       this.identity,
-      { payment: toPaymentItem(result.payment), account: toAccountSummary(result.account) },
+      {
+        payment: toPaymentItem(result.payment),
+        account: toAccountSummary(result.account),
+        notice: paymentNotice(result),
+      },
+      requestId,
+    );
+  }
+
+  @Post('accounts/:subscriberAccountId/payments/:subscriberPaymentId/void')
+  @HttpCode(HttpStatus.CREATED)
+  @Roles(ACTOR_ROLES.SUBSCRIPTION_ADMIN)
+  @ApiOperation({
+    operationId: 'voidSubscriberPayment',
+    summary: 'Reverse a payment and recompute paid_until from the ledger',
+  })
+  async voidPayment(
+    @Param(new ZodValidationPipe(paymentParamsSchema)) params: PaymentParams,
+    @Body(new ZodValidationPipe(paymentVoidSchema)) body: PaymentVoid,
+    @CurrentActor() actor: Actor,
+    @RequestId() requestId: string,
+  ): Promise<AdminEnvelope<unknown>> {
+    const result = await this.ledger.voidPayment(
+      params.subscriberAccountId,
+      params.subscriberPaymentId,
+      body.reason,
+      actor.subject,
+    );
+    assertVoided(result, params.subscriberAccountId, params.subscriberPaymentId);
+    return answer(
+      this.identity,
+      { reversal: toPaymentItem(result.reversal), account: toAccountSummary(result.account) },
       requestId,
     );
   }
@@ -187,6 +214,26 @@ export class AdminSubscriptionsController {
       { items: rows.map(toPaymentItem) },
       requestId,
       rows[0]?.recorded_at ?? null,
+    );
+  }
+
+  @Get('accounts/:subscriberAccountId/events')
+  @Roles(ACTOR_ROLES.SUBSCRIPTION_ADMIN)
+  @ApiOperation({
+    operationId: 'listSubscriberAccountEvents',
+    summary: 'History of plan, state and payment changes of one account',
+  })
+  async events(
+    @Param(new ZodValidationPipe(accountParamsSchema)) params: AccountParams,
+    @RequestId() requestId: string,
+  ): Promise<AdminEnvelope<unknown>> {
+    const rows = await this.ledger.listEvents(params.subscriberAccountId);
+    if (!rows) throw new NotFoundError('Subscriber account', params.subscriberAccountId);
+    return answer(
+      this.identity,
+      { items: rows.map(toEventItem) },
+      requestId,
+      rows[0]?.occurred_at ?? null,
     );
   }
 

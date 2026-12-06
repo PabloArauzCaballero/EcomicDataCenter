@@ -58,7 +58,7 @@ describe.each([
   ['site credentials', SiteSubscriberCredentialsController, SITE, ADMIN, 4],
   ['site members', SiteSubscriberMembersController, SITE, ADMIN, 5],
   ['site notices', SiteSubscriberNoticesController, SITE, ADMIN, 3],
-  ['admin', AdminSubscriptionsController, ADMIN, SITE, 8],
+  ['admin', AdminSubscriptionsController, ADMIN, SITE, 10],
 ] as const)(
   '%s subscription routes: who may call what',
   (_name, controller, owner, sibling, count) => {
