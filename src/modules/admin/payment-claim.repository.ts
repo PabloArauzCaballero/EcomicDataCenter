@@ -1,12 +1,17 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { PinoLogger } from 'nestjs-pino';
 import { QueryTypes, type Sequelize, type Transaction } from 'sequelize';
 import {
   BusinessRuleError,
   NotFoundError,
   TooManyRequestsError,
 } from '../../common/errors/application.error';
+import { ENVIRONMENT } from '../../config/configuration.module';
+import type { Environment } from '../../config/environment';
 import { WRITER_DATABASE } from '../../database/database.tokens';
 import type { ClaimRow } from './payment-claim-row';
+import { accountInquiryOf } from './payment-claim-account-link';
+import { warnAboutBucket } from './payment-claim-bucket';
 import { alreadyOpenError, type OpenClaim } from './payment-claim-conflict';
 import { PaymentClaimReadRepository } from './payment-claim-read.repository';
 import {
@@ -31,13 +36,17 @@ interface Evidence {
  * The writer may insert and read the table and update only the columns that
  * carry a resolution (0111); the one-open-claim-per-order rule is a partial
  * unique index, so two filings that race are decided by the database and the
- * loser is answered as the winner's duplicate. Nothing here logs.
+ * loser is answered as the winner's duplicate. The only thing logged is the
+ * level of the bucket without an account (counts, never what a customer typed).
  */
 @Injectable()
 export class PaymentClaimRepository {
   constructor(
     @Inject(WRITER_DATABASE) private readonly writer: Sequelize,
     private readonly reads: PaymentClaimReadRepository,
+    /** Where the cap of the bucket without an account comes from; the shipped default without it. */
+    @Optional() @Inject(ENVIRONMENT) private readonly environment?: Environment,
+    @Optional() private readonly logger?: PinoLogger,
   ) {}
 
   /**
@@ -71,7 +80,12 @@ export class PaymentClaimRepository {
       await this.lockBuckets(transaction, claim);
       const open = await this.openClaimOf(transaction, claim.orderCode);
       if (open)
-        throw alreadyOpenError(open, key, claim, await this.inquiryOf(transaction, claim, open));
+        throw alreadyOpenError(
+          open,
+          key,
+          claim,
+          await accountInquiryOf(this.writer, transaction, claim, open),
+        );
       await this.assertWithinLimits(transaction, claim);
       const evidence = await this.duplicateEvidence(transaction, key);
       const inserted = await this.writer.query<{ id: string }>(
@@ -114,7 +128,7 @@ export class PaymentClaimRepository {
           winner,
           key,
           claim,
-          await this.inquiryOf(transaction, claim, winner),
+          await accountInquiryOf(this.writer, transaction, claim, winner),
         );
       }
       return created.id;
@@ -145,24 +159,6 @@ export class PaymentClaimRepository {
       );
       if (found.length === 0) throw new NotFoundError('Service inquiry', claim.serviceInquiryId);
     }
-  }
-
-  /**
-   * The inquiry the filing account was opened from, read only when it can matter:
-   * the order's open claim has no account yet and the filing names one.
-   */
-  private async inquiryOf(
-    transaction: Transaction,
-    claim: ClaimCreation,
-    open: OpenClaim | null,
-  ): Promise<string | null> {
-    if (open === null || open.accountId !== null || claim.subscriberAccountId === null) return null;
-    const rows = await this.writer.query<{ inquiry_id: string | null }>(
-      `SELECT service_inquiry_id::text AS inquiry_id FROM operations.subscriber_account
-        WHERE subscriber_account_id = CAST(:id AS uuid)`,
-      { type: QueryTypes.SELECT, transaction, replacements: { id: claim.subscriberAccountId } },
-    );
-    return rows[0]?.inquiry_id ?? null;
   }
 
   private async openClaimOf(
@@ -257,6 +253,8 @@ export class PaymentClaimRepository {
         },
       },
     );
+    const openWithoutAccountLimit =
+      this.environment?.CLAIM_OPEN_WITHOUT_ACCOUNT_LIMIT ?? CLAIM_LIMITS.openWithoutAccount;
     const reason = claimLimitReason(
       {
         filedForOrderInDay: counts?.filed_for_order ?? 0,
@@ -266,12 +264,16 @@ export class PaymentClaimRepository {
         openWithoutAccount: counts?.open_without_account ?? 0,
       },
       claim.subscriberAccountId !== null,
+      openWithoutAccountLimit,
     );
+    if (claim.subscriberAccountId === null) {
+      warnAboutBucket(this.logger, counts?.open_without_account ?? 0, openWithoutAccountLimit);
+    }
     if (reason !== null) {
       throw new TooManyRequestsError('Too many payment claims are waiting', {
         reason: 'CLAIM_LIMIT_REACHED',
         limit: reason,
-        limits: CLAIM_LIMITS,
+        limits: { ...CLAIM_LIMITS, openWithoutAccount: openWithoutAccountLimit },
       });
     }
   }
