@@ -18,24 +18,24 @@ export interface OpenClaim {
  * without an account, the same inquiry. Anybody else, and a caller with no proof
  * at all, gets the bare 409, identical whatever the open claim holds.
  *
- * A claim filed before the customer had an account stays without one while it
- * waits, so the account the filing names owns it too when it was opened from the
- * claim's inquiry (`accountInquiryId`, read from the account's own row).
+ * Who owns a claim is decided in one place, `payment-claim-ownership.ts` (rule 4).
+ * `accountInheritsInquiry` is that file's rule 3 for the account of the filing,
+ * read from the database; it only matters for a claim without an account.
  */
 export function alreadyOpenError(
   open: OpenClaim | null,
   key: string,
   claim: ClaimCreation,
-  accountInquiryId: string | null = null,
+  accountInheritsInquiry = false,
 ): ConflictError {
   const message = 'This order already has a payment claim waiting for verification';
   const ownsIt =
     open !== null &&
-    ((open.accountId !== null && open.accountId === claim.subscriberAccountId) ||
-      (open.accountId === null &&
-        open.inquiryId !== null &&
-        ((claim.subscriberAccountId === null && open.inquiryId === claim.serviceInquiryId) ||
-          (claim.subscriberAccountId !== null && open.inquiryId === accountInquiryId))));
+    (open.accountId !== null
+      ? open.accountId === claim.subscriberAccountId
+      : open.inquiryId !== null &&
+        open.inquiryId === claim.serviceInquiryId &&
+        (claim.subscriberAccountId === null || accountInheritsInquiry));
   if (!open || !ownsIt) return new ConflictError(message, { reason: 'CLAIM_ALREADY_OPEN' });
   return new ConflictError(message, {
     reason: 'CLAIM_ALREADY_OPEN',
