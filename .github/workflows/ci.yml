@@ -13,9 +13,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # Un PR nuevo cancela su corrida anterior; un push a dev/test NO: cada fusion
-  # tiene que quedar con su propio veredicto (apilan PR y se fusionan seguidos).
+  # Un PR comparte grupo por su numero: un push nuevo al PR cancela la corrida
+  # anterior (solo cuenta la ultima punta). Cualquier otro evento (push a
+  # dev/test/main, workflow_dispatch) usa un grupo por SHA: cada fusion tiene su
+  # propia corrida y no compite con las demas.
+  #
+  # Por que no `github.ref`: con cancel-in-progress en false un grupo solo guarda
+  # UNA corrida pendiente (la nueva desplaza a la que esperaba, y esa queda
+  # `cancelled` sin correr). Con el grupo por rama, tres fusiones seguidas a dev
+  # dentro de los ~36 min que dura una corrida dejaban la del medio sin veredicto.
+  # El precio: varias corridas de 36 min en paralelo tras una racha de fusiones.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
