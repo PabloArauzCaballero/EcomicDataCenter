@@ -1,4 +1,5 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
+import { scryptGate } from './scrypt-gate';
 import type { TokenPurpose } from './subscription.schemas';
 
 /**
@@ -58,8 +59,18 @@ function deriveKey(
   });
 }
 
-/** Hashes a password as `scrypt$N$r$p$saltB64$hashB64`. */
-export async function hashPassword(password: string): Promise<string> {
+/**
+ * Hashes a password as `scrypt$N$r$p$saltB64$hashB64`.
+ *
+ * It takes one slot of `scryptGate` (at most `SCRYPT_MAX_CONCURRENT` derivations
+ * run at once in the process); with the queue full it fails with a 503
+ * `SCRYPT_BUSY` before any work starts.
+ */
+export function hashPassword(password: string): Promise<string> {
+  return scryptGate.run(() => hashPasswordNow(password));
+}
+
+async function hashPasswordNow(password: string): Promise<string> {
   const salt = randomBytes(SALT_BYTES);
   const derived = await deriveKey(password, salt, SCRYPT_KEY_LENGTH, {
     N: SCRYPT_COST,
@@ -85,7 +96,11 @@ export async function hashPassword(password: string): Promise<string> {
  */
 let decoyHash: Promise<string> | null = null;
 function decoy(): Promise<string> {
-  decoyHash ??= hashPassword(randomBytes(24).toString('base64url'));
+  decoyHash ??= hashPassword(randomBytes(24).toString('base64url')).catch((error: unknown) => {
+    // A refusal for load (SCRYPT_BUSY) must not be remembered: the next call tries again.
+    decoyHash = null;
+    throw error;
+  });
   return decoyHash;
 }
 
@@ -94,10 +109,23 @@ function decoy(): Promise<string> {
  *
  * A null or malformed hash still runs the full derivation against a decoy and
  * then answers false, so «no such account» and «wrong password» cost the same.
+ *
+ * The derivations of one check (the real one and any padding) hold ONE slot of
+ * `scryptGate` together, taken before any work: under load the answer is a 503
+ * `SCRYPT_BUSY` at the door, never half-way through, so the refusal does not
+ * depend on whether the hash needed padding.
  */
 export async function verifyPassword(password: string, stored: string | null): Promise<boolean> {
   const parsed = parseHash(stored) ?? parseHash(await decoy());
   if (!parsed) return false;
+  return scryptGate.run(() => verifyParsed(password, stored, parsed));
+}
+
+async function verifyParsed(
+  password: string,
+  stored: string | null,
+  parsed: ParsedHash,
+): Promise<boolean> {
   const options = {
     N: parsed.cost,
     r: parsed.blockSize,
