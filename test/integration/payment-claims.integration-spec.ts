@@ -136,7 +136,7 @@ describeIntegration('payment claims', () => {
       const again = await file({ operationNumber: '8765 4321' });
       expect(again.status).toBe('OPEN');
       expect(await countClaimsWhere(migrator)).toBe(2);
-      const latest = await services.reads.latestForOrder(ORDER_ONE);
+      const latest = await services.reads.latestForOrder(ORDER_ONE, { subscriberAccountId: FIRST });
       expect(idOf(latest!)).toBe(idOf(again));
     });
 
@@ -616,21 +616,28 @@ describeIntegration('payment claims', () => {
 
   describe('reading', () => {
     it('answers the site only the claim that is its own: the same null for «not yours» and «none»', async () => {
-      expect(await services.reads.latestForOrder(ORDER_ONE)).toBeNull();
+      const as = (subscriberAccountId?: string, serviceInquiryId?: string) => ({
+        subscriberAccountId,
+        serviceInquiryId,
+      });
+      expect(await services.reads.latestForOrder(ORDER_ONE, as(FIRST))).toBeNull();
       const claim = await file({ subscriberAccountId: FIRST });
       // Anonymous, or another account: null, as if there were no claim.
       expect(await services.reads.latestForOrder(ORDER_ONE)).toBeNull();
-      expect(await services.reads.latestForOrder(ORDER_ONE, SECOND)).toBeNull();
-      expect(await services.reads.latestForOrder(ORDER_TWO)).toBeNull();
-      expect(await services.reads.latestForOrder(ORDER_TWO, FIRST)).toBeNull();
+      expect(await services.reads.latestForOrder(ORDER_ONE, as(SECOND))).toBeNull();
+      expect(await services.reads.latestForOrder(ORDER_TWO, as(FIRST))).toBeNull();
+      // An inquiry proves nothing about a claim that has an account.
+      const inquiry = await openInquiry(migrator, 'q');
+      expect(await services.reads.latestForOrder(ORDER_ONE, as(undefined, inquiry))).toBeNull();
       // The owner sees it.
-      const mine = await services.reads.latestForOrder(ORDER_ONE, FIRST);
+      const mine = await services.reads.latestForOrder(ORDER_ONE, as(FIRST));
       expect(idOf(mine!)).toBe(idOf(claim));
       expect(mine?.status).toBe('OPEN');
     });
 
-    it('lets a query without an account see a claim that has none, and nobody else’s', async () => {
+    it('shows a claim without an account only to the inquiry it is anchored to, never to the order code alone', async () => {
       const inquiry = await openInquiry(migrator, 'r');
+      const other = await openInquiry(migrator, 'r2');
       const loose = await file({
         orderCode: ORDER_TWO,
         subscriberAccountId: null,
@@ -638,10 +645,14 @@ describeIntegration('payment claims', () => {
         origin: ORIGIN_A,
       });
       await file({ orderCode: ORDER_ONE, subscriberAccountId: FIRST });
-      expect(idOf((await services.reads.latestForOrder(ORDER_TWO))!)).toBe(idOf(loose));
-      // A claim without an account is not shown to a query that names an account.
-      expect(await services.reads.latestForOrder(ORDER_TWO, FIRST)).toBeNull();
-      expect(await services.reads.latestForOrder(ORDER_ONE)).toBeNull();
+      // The order code alone, or with another inquiry or an account: null.
+      expect(await services.reads.latestForOrder(ORDER_TWO)).toBeNull();
+      expect(await services.reads.latestForOrder(ORDER_TWO, { serviceInquiryId: other })).toBeNull();
+      expect(await services.reads.latestForOrder(ORDER_TWO, { subscriberAccountId: FIRST })).toBeNull();
+      // The right inquiry sees it, and only the claims of that order.
+      const seen = await services.reads.latestForOrder(ORDER_TWO, { serviceInquiryId: inquiry });
+      expect(idOf(seen!)).toBe(idOf(loose));
+      expect(await services.reads.latestForOrder(ORDER_ONE, { serviceInquiryId: inquiry })).toBeNull();
     });
 
     it('does not tell a stranger anything about an open claim when it tries to file over it', async () => {
@@ -658,6 +669,35 @@ describeIntegration('payment claims', () => {
         details: { reason: 'CLAIM_ALREADY_OPEN' },
       });
       await attempt.catch((error: { details: Record<string, unknown> }) => {
+        expect(error.details).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
+      });
+      // The same inquiry on a claim without an account is the owner; another one is a stranger.
+      const owner = await openInquiry(migrator, 't');
+      const stranger = await openInquiry(migrator, 't2');
+      await file({
+        orderCode: ORDER_TWO,
+        subscriberAccountId: null,
+        serviceInquiryId: owner,
+        origin: ORIGIN_A,
+      });
+      const asOwner = file({
+        orderCode: ORDER_TWO,
+        subscriberAccountId: null,
+        serviceInquiryId: owner,
+        origin: ORIGIN_A,
+        operationNumber: '8765 4321',
+      });
+      await expect(asOwner).rejects.toMatchObject({
+        details: { reason: 'CLAIM_ALREADY_OPEN', sameOperationNumber: false },
+      });
+      const asStranger = file({
+        orderCode: ORDER_TWO,
+        subscriberAccountId: null,
+        serviceInquiryId: stranger,
+        origin: ORIGIN_B,
+        operationNumber: '1234 5678',
+      });
+      await asStranger.catch((error: { details: Record<string, unknown> }) => {
         expect(error.details).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
       });
       // The owner does get the details.
