@@ -4055,7 +4055,7 @@
           "response": []
         },
         {
-          "name": "Record a payment; the account becomes ACTIVE and paid_until moves to the end of the covered day in La Paz, never back",
+          "name": "Record a payment; the core computes the period (one or twelve months from the later of paid_until and today in La Paz). A PENDING, TRIAL or ACTIVE account becomes ACTIVE, a SUSPENDED or CANCELLED one keeps its state and the answer carries a notice. 409 PAYMENT_REFERENCE_DUPLICATE (details existingPaymentId, existingSubscriberAccountId) for a reference a payment that stands already holds; 422 PAYMENT_AMOUNT_MISMATCH (details listPriceBob) unless confirmAmountMismatch",
           "request": {
             "method": "POST",
             "header": [
@@ -4077,7 +4077,7 @@
                 "payments"
               ]
             },
-            "description": "Record a payment; the account becomes ACTIVE and paid_until moves to the end of the covered day in La Paz, never back",
+            "description": "Record a payment; the core computes the period (one or twelve months from the later of paid_until and today in La Paz). A PENDING, TRIAL or ACTIVE account becomes ACTIVE, a SUSPENDED or CANCELLED one keeps its state and the answer carries a notice. 409 PAYMENT_REFERENCE_DUPLICATE (details existingPaymentId, existingSubscriberAccountId) for a reference a payment that stands already holds; 422 PAYMENT_AMOUNT_MISMATCH (details listPriceBob) unless confirmAmountMismatch",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -4090,12 +4090,92 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"amountBob\": 0,\n  \"coversUntil\": \"2026-01-31\",\n  \"reference\": \"string\"\n}",
+              "raw": "{\n  \"amountBob\": 0,\n  \"reference\": \"string\",\n  \"method\": \"YAPE\",\n  \"coversUntil\": \"2026-01-31\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reverse a payment with a linked negative ledger row and recompute paid_until and state from the ledger and free its reference. Only the latest payment that stands can be reversed: 409 PAYMENT_NOT_LATEST (details latestPaymentId) otherwise; 409 PAYMENT_ALREADY_VOIDED the second time; 409 PAYMENT_PREDATES_SNAPSHOT for a payment recorded before the ledger kept the previous state when nothing would remain",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBaseUrl}}/admin/subscriptions/accounts/{{subscriberAccountId}}/payments/{{subscriberPaymentId}}/void",
+              "host": [
+                "{{apiBaseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "subscriptions",
+                "accounts",
+                "{{subscriberAccountId}}",
+                "payments",
+                "{{subscriberPaymentId}}",
+                "void"
+              ]
+            },
+            "description": "Reverse a payment with a linked negative ledger row and recompute paid_until and state from the ledger and free its reference. Only the latest payment that stands can be reversed: 409 PAYMENT_NOT_LATEST (details latestPaymentId) otherwise; 409 PAYMENT_ALREADY_VOIDED the second time; 409 PAYMENT_PREDATES_SNAPSHOT for a payment recorded before the ledger kept the previous state when nothing would remain",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "History of plan, state and payment changes of one account, newest first, with old and new values, actor and reason",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBaseUrl}}/admin/subscriptions/accounts/{{subscriberAccountId}}/events",
+              "host": [
+                "{{apiBaseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "subscriptions",
+                "accounts",
+                "{{subscriberAccountId}}",
+                "events"
+              ]
+            },
+            "description": "History of plan, state and payment changes of one account, newest first, with old and new values, actor and reason",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
             }
           },
           "response": []

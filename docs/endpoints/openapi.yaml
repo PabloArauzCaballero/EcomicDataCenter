@@ -6829,8 +6829,12 @@ paths:
       - *id012
     post:
       operationId: recordSubscriberPayment
-      summary: Record a payment; the account becomes ACTIVE and paid_until moves to
-        the end of the covered day in La Paz, never back
+      summary: Record a payment; the core computes the period (one or twelve months
+        from the later of paid_until and today in La Paz). A PENDING, TRIAL or ACTIVE
+        account becomes ACTIVE, a SUSPENDED or CANCELLED one keeps its state and the
+        answer carries a notice. 409 PAYMENT_REFERENCE_DUPLICATE (details existingPaymentId,
+        existingSubscriberAccountId) for a reference a payment that stands already
+        holds; 422 PAYMENT_AMOUNT_MISMATCH (details listPriceBob) unless confirmAmountMismatch
       tags:
       - Subscriptions
       responses:
@@ -6855,6 +6859,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Unknown account
           content:
             application/json:
               schema:
@@ -6898,6 +6908,168 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/SubscriberPaymentInput'
+      parameters:
+      - *id012
+  /api/v1/admin/subscriptions/accounts/{subscriberAccountId}/payments/{subscriberPaymentId}/void:
+    post:
+      operationId: voidSubscriberPayment
+      summary: 'Reverse a payment with a linked negative ledger row and recompute
+        paid_until and state from the ledger and free its reference. Only the latest
+        payment that stands can be reversed: 409 PAYMENT_NOT_LATEST (details latestPaymentId)
+        otherwise; 409 PAYMENT_ALREADY_VOIDED the second time; 409 PAYMENT_PREDATES_SNAPSHOT
+        for a payment recorded before the ledger kept the previous state when nothing
+        would remain'
+      tags:
+      - Subscriptions
+      responses:
+        '201':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Unknown account or payment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Business rule violation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Unexpected error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-required-roles: *id014
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriberPaymentVoidInput'
+      parameters:
+      - *id012
+      - name: subscriberPaymentId
+        in: path
+        required: true
+        schema: *id002
+  /api/v1/admin/subscriptions/accounts/{subscriberAccountId}/events:
+    get:
+      operationId: listSubscriberAccountEvents
+      summary: History of plan, state and payment changes of one account, newest first,
+        with old and new values, actor and reason
+      tags:
+      - Subscriptions
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Unknown account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Business rule violation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Unexpected error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-required-roles: *id014
+      security:
+      - bearerAuth: []
       parameters:
       - *id012
   /api/v1/admin/subscriptions/accounts/{subscriberAccountId}/tokens:
@@ -8581,6 +8753,12 @@ components:
           enum:
           - true
           description: Clears the owner's sign-in lock and failure count.
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 300
+          description: Why the plan or state changes; kept in the account history.
+            Required (400 without it) to change the status.
       additionalProperties: false
     SubscriberProfileInput:
       type: object
@@ -8657,17 +8835,56 @@ components:
           exclusiveMinimum: true
           minimum: 0
           maximum: 9999999999.99
+        reference:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 'Yape operation number. Compared as NFKC lowercase ASCII letters
+            and digits; only the separators space - . / _ # and the zero-width U+200B
+            to U+200D and U+FEFF are ignored. Any other character (Cyrillic, accented
+            or other look-alike, symbol, control, tab) is a 400 REFERENCE_INVALID
+            (the code leads the issue message), never dropped; it also needs at least
+            6 letters or digits, at least 3 different ones and at least one digit
+            (400 PAYMENT_REFERENCE_TOO_SHORT, PAYMENT_REFERENCE_LOW_ENTROPY or PAYMENT_REFERENCE_NO_DIGIT,
+            same lead). Held by one payment that has not been reversed, across all
+            accounts.'
+        method:
+          type: string
+          enum:
+          - YAPE
+          default: YAPE
+          description: 'How it was paid: Yape QR is the only way; any other value
+            is a 400.'
         coversUntil:
           type: string
           format: date
-        reference:
+          description: 'Optional override of the covered day: not past, at most 13
+            months ahead, and only with a reason of 5 characters. The core computes
+            it from the plan otherwise.'
+        confirmAmountMismatch:
+          type: boolean
+          default: false
+          description: 'Required to record an amount that differs from the plan list
+            price (every plan has one: Analista 150/1500, Profesional 500/5000, Institucional
+            1500/15000 for month/year).'
+        reason:
           type: string
-          maxLength: 200
-          nullable: true
+          minLength: 5
+          maxLength: 300
       additionalProperties: false
       required:
       - amountBob
-      - coversUntil
+      - reference
+    SubscriberPaymentVoidInput:
+      type: object
+      properties:
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 300
+      additionalProperties: false
+      required:
+      - reason
     SubscriberTokenInput:
       type: object
       properties:
