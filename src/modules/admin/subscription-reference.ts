@@ -8,7 +8,7 @@ export const MIN_DISTINCT_REFERENCE_CHARACTERS = 3;
  * collide: Unicode NFKC (full-width digits become ASCII), lowercase, and then
  * only ASCII letters and digits are kept. Spaces, hyphens, zero-width characters
  * and any other punctuation do not make a reference different: «AB-12 34»,
- * «ab1234» and «ab​1234» are one key.
+ * «ab1234» and «abU+200B1234» are one key.
  *
  * This function alone does NOT defend against look-alike letters: a Cyrillic «а»
  * is dropped here, so «аb1234» would compare as «b1234», a different key from
