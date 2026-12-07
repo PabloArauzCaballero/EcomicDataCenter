@@ -93,11 +93,16 @@ async function hashPasswordNow(password: string): Promise<string> {
  *
  * Verifying against it costs the same scrypt work as a real comparison, so the
  * time a sign-in takes does not tell a caller whether an e-mail has an account.
+ *
+ * It is derived INSIDE the slot that `verifyPassword` already holds (it never
+ * takes a second one) and by every check, known account or not: the first
+ * derivation of the process is paid by whoever comes first, so neither the
+ * admission to the gate nor the work done depends on whether the e-mail exists.
  */
 let decoyHash: Promise<string> | null = null;
 function decoy(): Promise<string> {
-  decoyHash ??= hashPassword(randomBytes(24).toString('base64url')).catch((error: unknown) => {
-    // A refusal for load (SCRYPT_BUSY) must not be remembered: the next call tries again.
+  decoyHash ??= hashPasswordNow(randomBytes(24).toString('base64url')).catch((error: unknown) => {
+    // A failure must not be remembered: the next check tries again.
     decoyHash = null;
     throw error;
   });
@@ -108,17 +113,21 @@ function decoy(): Promise<string> {
  * Checks a password against a stored hash in constant time.
  *
  * A null or malformed hash still runs the full derivation against a decoy and
- * then answers false, so «no such account» and «wrong password» cost the same.
+ * then answers false, so "no such account" and "wrong password" cost the same.
  *
- * The derivations of one check (the real one and any padding) hold ONE slot of
- * `scryptGate` together, taken before any work: under load the answer is a 503
- * `SCRYPT_BUSY` at the door, never half-way through, so the refusal does not
- * depend on whether the hash needed padding.
+ * Every check, known account or not, takes exactly ONE slot of `scryptGate`
+ * before any work, and inside it resolves the decoy and verifies (with any
+ * padding of an old hash). Under load the answer is a 503 `SCRYPT_BUSY` at the
+ * door for known and unknown alike, never half-way through, so neither the
+ * refusal nor the occupancy of the gate tells whether an e-mail has an account.
  */
-export async function verifyPassword(password: string, stored: string | null): Promise<boolean> {
-  const parsed = parseHash(stored) ?? parseHash(await decoy());
-  if (!parsed) return false;
-  return scryptGate.run(() => verifyParsed(password, stored, parsed));
+export function verifyPassword(password: string, stored: string | null): Promise<boolean> {
+  return scryptGate.run(async () => {
+    const decoyStored = await decoy();
+    const parsed = parseHash(stored) ?? parseHash(decoyStored);
+    if (!parsed) return false;
+    return verifyParsed(password, stored, parsed);
+  });
 }
 
 async function verifyParsed(
