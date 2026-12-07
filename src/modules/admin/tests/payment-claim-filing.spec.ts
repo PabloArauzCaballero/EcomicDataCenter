@@ -96,6 +96,7 @@ describe('filing a payment claim', () => {
       input({
         subscriberAccountId: null,
         serviceInquiryId: '71000000-0000-4000-8000-0000000000aa',
+        origin: '203.0.113.0/24',
       }),
     );
     expect(

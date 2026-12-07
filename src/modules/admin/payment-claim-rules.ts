@@ -17,7 +17,7 @@ export type ClaimStatus = (typeof CLAIM_STATUSES)[number];
 /* ------------------------------------------------------------ order code */
 
 /**
- * The alphabet of the site's order codes (no 0, 1, I, L, O or U, so a code read
+ * The alphabet of the site's order codes (no 0, 1, I, L or O, so a code read
  * aloud or copied by hand is not confused). It is the site's: the core only
  * checks the shape, it does not derive or look up the order.
  */

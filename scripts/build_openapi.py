@@ -660,7 +660,7 @@ schemas["SubscriberTokenInput"] = obj({
     "purpose": {"type": "string", "enum": ["ACTIVATE", "RESET"]},
 }, ("purpose",))
 schemas["PaymentClaimInput"] = obj({
-    "orderCode": {"type": "string", "maxLength": 40, "example": "DB-7K2M-9QXA", "description": "The order code that went on the Yape transfer. Normalised to DB-XXXX-XXXX in capitals (lowercase, spaces and missing hyphens are forgiven, the site's alphabet is not: no 0, 1, I, L, O or U)."},
+    "orderCode": {"type": "string", "maxLength": 40, "example": "DB-7K2M-9QXA", "description": "The order code that went on the Yape transfer. Normalised to DB-XXXX-XXXX in capitals (lowercase, spaces and missing hyphens are forgiven, the site's alphabet is not: no 0, 1, I, L or O)."},
     "planCode": {"type": "string", "enum": SUBS_PLANS},
     "billingPeriod": {"type": "string", "enum": SUBS_PERIODS},
     "operationNumber": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Yape operation number as the customer typed it: letters, digits, spaces and . _ / # - only; 6 to 32 letters or digits once normalised (the ledger's own normalisation) and at least 3 different ones. No proof image is accepted: the number is the proof."},
