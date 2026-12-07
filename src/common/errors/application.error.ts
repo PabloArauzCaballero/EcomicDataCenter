@@ -4,9 +4,9 @@ export type ErrorCode =
   | 'CONFLICT'
   | 'BUSINESS_RULE_VIOLATION'
   | 'ACCOUNT_NOT_ENTITLED'
-  | 'RATE_LIMITED'
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'
+  | 'RATE_LIMITED'
   | 'INFRASTRUCTURE_ERROR';
 
 export class ApplicationError extends Error {
@@ -64,8 +64,8 @@ export class AccountNotEntitledError extends ApplicationError {
   }
 }
 
-/** A caller exceeded a limit the application itself enforces (not the HTTP throttle). */
-export class RateLimitedError extends ApplicationError {
+/** A limit of the core itself was reached (not the edge's rate limiter): answered 429. */
+export class TooManyRequestsError extends ApplicationError {
   constructor(message: string, details?: Readonly<Record<string, unknown>>) {
     super('RATE_LIMITED', message, 429, details);
   }

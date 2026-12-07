@@ -1,3 +1,4 @@
+import { listPriceBob } from './subscription-prices';
 import type { AccountStatus, BillingPeriod, PlanCode, UsageKind } from './subscription.schemas';
 
 /** How long a lapsed account keeps its rights while the next payment arrives. */
@@ -88,6 +89,8 @@ export interface AccountSummary {
   readonly taxId: string | null;
   readonly planCode: PlanCode;
   readonly billingPeriod: BillingPeriod;
+  /** What the plan costs for this billing period, in bolivianos: the core's list price. */
+  readonly listPriceBob: number;
   readonly status: AccountStatus;
   readonly effectiveStatus: EffectiveStatus;
   readonly entitled: boolean;
@@ -109,6 +112,7 @@ export function toAccountSummary(row: AccountRow, now: Date = new Date()): Accou
     taxId: row.tax_id,
     planCode: row.plan_code,
     billingPeriod: row.billing_period,
+    listPriceBob: listPriceBob(row.plan_code, row.billing_period),
     status: row.status,
     effectiveStatus: state,
     entitled: isEntitled(state),

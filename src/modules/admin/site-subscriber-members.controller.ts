@@ -6,7 +6,7 @@ import {
   AccountNotEntitledError,
   ConflictError,
   NotFoundError,
-  RateLimitedError,
+  TooManyRequestsError,
 } from '../../common/errors/application.error';
 import { RequestId } from '../../common/http/request-id.decorator';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
@@ -96,7 +96,7 @@ export class SiteSubscriberMembersController {
     if (result.outcome === 'RATE_LIMITED') {
       // Distinguishable from the 202 on purpose, and safe to be: the count is
       // taken before the e-mail is looked at, so it says nothing about it.
-      throw new RateLimitedError('Too many invitations in the last 24 hours', {
+      throw new TooManyRequestsError('Too many invitations in the last 24 hours', {
         reason: 'INVITE_RATE_LIMIT',
         limit: result.limit,
         windowHours: INVITE_WINDOW_HOURS,

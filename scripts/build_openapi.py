@@ -627,6 +627,7 @@ schemas["SubscriberAccountUpdateInput"] = obj({
     "taxId": {"type": "string", "maxLength": 40, "nullable": True},
     "organization": {"type": "string", "maxLength": 160, "nullable": True},
     "unlock": {"type": "boolean", "enum": [True], "description": "Clears the owner's sign-in lock and failure count."},
+    "reason": {"type": "string", "minLength": 5, "maxLength": 300, "description": "Why the plan or state changes; kept in the account history. Required (400 without it) to change the status."},
 })
 schemas["SubscriberProfileInput"] = obj({
     "organization": {"type": "string", "maxLength": 160, "nullable": True},
@@ -656,12 +657,42 @@ schemas["SubscriberMemberInvitation"] = obj({
 }, ("accepted", "inviteToken", "inviteExpiresAt"))
 schemas["SubscriberPaymentInput"] = obj({
     "amountBob": {"type": "number", "exclusiveMinimum": True, "minimum": 0, "maximum": 9999999999.99},
-    "coversUntil": {"type": "string", "format": "date"},
-    "reference": {"type": "string", "maxLength": 200, "nullable": True},
-}, ("amountBob", "coversUntil"))
+    "reference": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Yape operation number. Compared as NFKC lowercase letters and digits only (spaces, hyphens and zero-width characters do not count) and at least 6 of them; held by one payment that has not been reversed, across all accounts."},
+    "method": {"type": "string", "enum": ["YAPE"], "default": "YAPE", "description": "How it was paid: Yape QR is the only way; any other value is a 400."},
+    "coversUntil": {"type": "string", "format": "date", "description": "Optional override of the covered day: not past, at most 13 months ahead, and only with a reason of 5 characters. The core computes it from the plan otherwise."},
+    "confirmAmountMismatch": {"type": "boolean", "default": False, "description": "Required to record an amount that differs from the plan list price (every plan has one: Analista 150/1500, Profesional 500/5000, Institucional 1500/15000 for month/year)."},
+    "reason": {"type": "string", "minLength": 5, "maxLength": 300},
+}, ("amountBob", "reference"))
+schemas["SubscriberPaymentVoidInput"] = obj({
+    "reason": {"type": "string", "minLength": 5, "maxLength": 300},
+}, ("reason",))
 schemas["SubscriberTokenInput"] = obj({
     "purpose": {"type": "string", "enum": ["ACTIVATE", "RESET"]},
 }, ("purpose",))
+schemas["PaymentClaimInput"] = obj({
+    "orderCode": {"type": "string", "maxLength": 40, "example": "DB-7K2M-9QXA", "description": "The order code that went on the Yape transfer. Normalised to DB-XXXX-XXXX in capitals (lowercase, spaces and missing hyphens are forgiven, the site's alphabet is not: no 0, 1, I, L or O)."},
+    "planCode": {"type": "string", "enum": SUBS_PLANS},
+    "billingPeriod": {"type": "string", "enum": SUBS_PERIODS},
+    "operationNumber": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Yape operation number as the customer typed it: letters, digits, spaces and . _ / # - only; 6 to 32 letters or digits once normalised (the ledger's own normalisation) and at least 3 different ones. No proof image is accepted: the number is the proof."},
+    "paidAt": {"type": "string", "format": "date-time", "nullable": True, "description": "Approximate moment of the payment, with offset: not in the future, not older than 45 days."},
+    "amountBob": {"type": "number", "nullable": True, "description": "Optional. If sent it must be the list price of the plan and period (422 CLAIM_AMOUNT_MISMATCH otherwise); the core stores its own list price whatever is sent."},
+    "subscriberAccountId": {**UUID, "nullable": True, "description": "The account of the customer when the site has one signed in. At least one of subscriberAccountId and serviceInquiryId is required (400 otherwise): the core cannot look up the site's order code, so the claim is anchored to a row it holds."},
+    "serviceInquiryId": {**UUID, "nullable": True, "description": "The inquiry (order) the code belongs to, for an order that exists before its account."},
+    "origin": {"type": "string", "maxLength": 64, "nullable": True, "description": "Required when there is no account. Canonical network prefix of the caller: IPv4 a.b.c.0/24 or IPv6 x:x:x:x::/64, computed by the site's server from the client address it trusts (never a browser field); anything else is a 400. Bounds the claims without an account; never shown back."},
+}, ("orderCode", "planCode", "billingPeriod", "operationNumber"))
+schemas["PaymentClaimVerificationInput"] = obj({
+    "reference": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Defaults to the claim's operation number. Same rules as POST /accounts/{id}/payments (6 or more letters or digits once normalised; held by one payment that stands)."},
+    "amountBob": {"type": "number", "exclusiveMinimum": True, "minimum": 0, "maximum": 9999999999.99, "description": "Defaults to the claim's list price. Anything else needs confirmAmountMismatch."},
+    "method": {"type": "string", "enum": ["YAPE"], "default": "YAPE"},
+    "coversUntil": {"type": "string", "format": "date", "description": "Optional override of the covered day, with a reason, as in POST /accounts/{id}/payments."},
+    "confirmAmountMismatch": {"type": "boolean", "default": False},
+    "reason": {"type": "string", "minLength": 5, "maxLength": 300, "description": "Required with coversUntil. Without an override the core writes 'Pago reclamado por el cliente (reclamo <id>)' when it is absent."},
+    "note": {"type": "string", "minLength": 1, "maxLength": 300, "description": "Kept on the claim."},
+    "subscriberAccountId": {**UUID, "description": "Only for a claim that names no account yet; 409 CLAIM_ACCOUNT_MISMATCH if the claim already has another."},
+})
+schemas["PaymentClaimRejectionInput"] = obj({
+    "reason": {"type": "string", "minLength": 5, "maxLength": 300},
+}, ("reason",))
 
 SITE_SUBS_PATH = f"{API}/site/subscriptions"
 SUBS_MEMBER_PARAM = {"name": "memberId", "in": "path", "required": True, "schema": UUID}
@@ -731,7 +762,20 @@ paths[f"{SITE_SUBS_PATH}/api-keys/verify"] = {"post": operation(
     "verifySubscriberApiKey", "Resolve an API key by its SHA-256 and meter the call; 404 if unknown or revoked",
     SUBS_TAG, SITE_SUBS, "SubscriberKeyVerificationInput")}
 
+paths[f"{SITE_SUBS_PATH}/claims"] = {
+    "post": with_responses(with_status(operation(
+        "filePaymentClaim", "File a «ya pagué» claim for an order. It is a claim, never a payment: no account, paid_until or plan changes. 409 CLAIM_ALREADY_OPEN (details claimId, sameOperationNumber) when the order already has one waiting; 422 CLAIM_AMOUNT_MISMATCH (details listPriceBob); 429 CLAIM_LIMIT_REACHED (details limit: ORDER_DAILY_LIMIT, ACCOUNT_OPEN_LIMIT, or for a claim without an account INQUIRY_OPEN_LIMIT, ORIGIN_OPEN_LIMIT or NO_ACCOUNT_BUCKET_FULL; a claim with an account is never blocked by the bucket without one); 404 for an unknown account or inquiry. An operation number that a payment that stands or another claim already holds is accepted and flagged for the operator, not refused",
+        SUBS_TAG, SITE_SUBS, "PaymentClaimInput"), "201", "Claim filed OPEN"), {"404": "Unknown account or inquiry"}),
+    "get": operation(
+        "getPaymentClaimStatus", "State of the latest claim of an order (orderCode, optional subscriberAccountId), or claim: null when it has none; the operation number only by its last 4 characters, no e-mail",
+        SUBS_TAG, SITE_SUBS, parameters=[
+            {"name": "orderCode", "in": "query", "required": True, "schema": {"type": "string", "maxLength": 40}},
+            {"name": "subscriberAccountId", "in": "query", "schema": UUID},
+        ]),
+}
+
 ADMIN_SUBS_PATH = f"{API}/admin/subscriptions"
+SUBS_CLAIM_PARAM = {"name": "claimId", "in": "path", "required": True, "schema": UUID}
 paths[f"{ADMIN_SUBS_PATH}/accounts"] = {
     "get": operation("listSubscriberAccounts", "Subscribers, newest first, with this month's usage",
                      SUBS_TAG, SUBS_ADMIN, parameters=[
@@ -754,12 +798,40 @@ paths[f"{ADMIN_SUBS_PATH}/accounts/{{subscriberAccountId}}/members"] = {"get": w
 paths[f"{ADMIN_SUBS_PATH}/accounts/{{subscriberAccountId}}/payments"] = {
     "get": operation("listSubscriberPayments", "Payments of one account, newest first",
                      SUBS_TAG, SUBS_ADMIN, parameters=[SUBS_ACCOUNT_PARAM]),
-    "post": with_status(operation("recordSubscriberPayment", "Record a payment; the account becomes ACTIVE and paid_until moves to the end of the covered day in La Paz, never back",
+    "post": with_responses(with_status(operation("recordSubscriberPayment", "Record a payment; the core computes the period (one or twelve months from the later of paid_until and today in La Paz). A PENDING, TRIAL or ACTIVE account becomes ACTIVE, a SUSPENDED or CANCELLED one keeps its state and the answer carries a notice. 409 PAYMENT_REFERENCE_DUPLICATE (details existingPaymentId, existingSubscriberAccountId) for a reference a payment that stands already holds; 422 PAYMENT_AMOUNT_MISMATCH (details listPriceBob) unless confirmAmountMismatch",
                                   SUBS_TAG, SUBS_ADMIN, "SubscriberPaymentInput", [SUBS_ACCOUNT_PARAM]), "201", "Payment recorded"),
+                           {"404": "Unknown account"}),
 }
+paths[f"{ADMIN_SUBS_PATH}/accounts/{{subscriberAccountId}}/payments/{{subscriberPaymentId}}/void"] = {"post": with_responses(with_status(operation(
+    "voidSubscriberPayment", "Reverse a payment with a linked negative ledger row and recompute paid_until and state from the ledger and free its reference. Only the latest payment that stands can be reversed: 409 PAYMENT_NOT_LATEST (details latestPaymentId) otherwise; 409 PAYMENT_ALREADY_VOIDED the second time; 409 PAYMENT_PREDATES_SNAPSHOT for a payment recorded before the ledger kept the previous state when nothing would remain",
+    SUBS_TAG, SUBS_ADMIN, "SubscriberPaymentVoidInput",
+    [SUBS_ACCOUNT_PARAM, {"name": "subscriberPaymentId", "in": "path", "required": True, "schema": UUID}]), "201", "Payment reversed"),
+    {"404": "Unknown account or payment"})}
+paths[f"{ADMIN_SUBS_PATH}/accounts/{{subscriberAccountId}}/events"] = {"get": with_responses(operation(
+    "listSubscriberAccountEvents", "History of plan, state and payment changes of one account, newest first, with old and new values, actor and reason",
+    SUBS_TAG, SUBS_ADMIN, parameters=[SUBS_ACCOUNT_PARAM]), {"404": "Unknown account"})}
 paths[f"{ADMIN_SUBS_PATH}/accounts/{{subscriberAccountId}}/tokens"] = {"post": with_status(operation(
     "issueSubscriberToken", "Issue a one-time activation or reset token, answered once; earlier unused ones of the same purpose stop working",
     SUBS_TAG, SUBS_ADMIN, "SubscriberTokenInput", [SUBS_ACCOUNT_PARAM]), "201", "Token issued")}
+paths[f"{ADMIN_SUBS_PATH}/claims"] = {"get": operation(
+    "listPaymentClaims", "Payment claims with counts by state, a total for the filter and newSince (claims of any state filed after `since`, for the site's summary e-mail): the OPEN queue oldest first (the default), the resolved ones newest first; orderCode alone lists every state of that order; keyset pagination (nextCursor)",
+    SUBS_TAG, SUBS_ADMIN, parameters=[
+        {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["OPEN", "VERIFIED", "REJECTED"]}},
+        {"name": "orderCode", "in": "query", "schema": {"type": "string", "maxLength": 40}},
+        {"name": "pageSize", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 50}},
+        {"name": "cursor", "in": "query", "schema": {"type": "string", "maxLength": 512}},
+        {"name": "since", "in": "query", "schema": DATETIME},
+    ])}
+paths[f"{ADMIN_SUBS_PATH}/claims/{{claimId}}"] = {"get": with_responses(operation(
+    "getPaymentClaim", "One claim with its account, its duplicate flags (duplicate.isDuplicate, ofPaymentId, ofClaimId, heldByPaymentId, sameOperationClaims) and whether the account has the claim's plan",
+    SUBS_TAG, SUBS_ADMIN, parameters=[SUBS_CLAIM_PARAM]), {"404": "Unknown claim"})}
+paths[f"{ADMIN_SUBS_PATH}/claims/{{claimId}}/verify"] = {"post": with_responses(with_status(operation(
+    "verifyPaymentClaim", "Verify a claim after checking the transfer in the Yape app: records the payment with the same logic as POST /accounts/{id}/payments and marks the claim VERIFIED with its paymentId, in one transaction. Every refusal of the payment propagates (409 PAYMENT_REFERENCE_DUPLICATE, 422 PAYMENT_AMOUNT_MISMATCH, 400 coversUntil) and leaves the claim OPEN. 409 CLAIM_NOT_OPEN when it was resolved; 409 CLAIM_PLAN_MISMATCH when the account has another plan or period; 422 CLAIM_ACCOUNT_REQUIRED when the claim names no account and subscriberAccountId is not sent; 409 CLAIM_ACCOUNT_MISMATCH",
+    SUBS_TAG, SUBS_ADMIN, "PaymentClaimVerificationInput", [SUBS_CLAIM_PARAM]), "201", "Claim verified and payment recorded"),
+    {"404": "Unknown claim or account"})}
+paths[f"{ADMIN_SUBS_PATH}/claims/{{claimId}}/reject"] = {"post": with_responses(operation(
+    "rejectPaymentClaim", "Reject an OPEN claim with a reason of 5 characters at least; nothing is recorded in the ledger. 409 CLAIM_NOT_OPEN when it was resolved",
+    SUBS_TAG, SUBS_ADMIN, "PaymentClaimRejectionInput", [SUBS_CLAIM_PARAM]), {"404": "Unknown claim"})}
 paths[f"{API}/admin/seeds/packages"] = {"get": operation(
     "listSeedPackages", "Seed manifest next to the ledger of what was applied",
     "Administration", SEED_READERS)}

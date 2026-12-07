@@ -5,6 +5,7 @@ import {
   toAccountSummary,
   type AccountRow,
 } from '../subscription-account-row';
+import { LIST_PRICES_BOB } from '../subscription-prices';
 import {
   API_KEY_PREFIX,
   hashPassword,
@@ -15,6 +16,7 @@ import {
 } from '../subscription-secrets';
 import {
   accountCreationSchema,
+  accountUpdateSchema,
   apiKeyCreationSchema,
   passwordChangeSchema,
   paymentSchema,
@@ -143,6 +145,7 @@ describe('effective status', () => {
       effectiveStatus: 'GRACE',
       entitled: true,
       planCode: 'profesional',
+      listPriceBob: LIST_PRICES_BOB.profesional.MONTHLY,
     });
     expect(Object.keys(summary)).toEqual([
       'subscriberAccountId',
@@ -153,6 +156,7 @@ describe('effective status', () => {
       'taxId',
       'planCode',
       'billingPeriod',
+      'listPriceBob',
       'status',
       'effectiveStatus',
       'entitled',
@@ -171,17 +175,52 @@ describe('payment and account rules', () => {
   });
 
   it('accepts bolivianos with at most two decimals', () => {
-    expect(paymentSchema.safeParse({ amountBob: 150.5, coversUntil: '2026-11-30' }).success).toBe(
-      true,
-    );
-    expect(paymentSchema.safeParse({ amountBob: 0.07, coversUntil: '2026-11-30' }).success).toBe(
-      true,
-    );
-    expect(paymentSchema.safeParse({ amountBob: 1.005, coversUntil: '2026-11-30' }).success).toBe(
+    const pay = (amountBob: number) => paymentSchema.safeParse({ amountBob, reference: 'QR-0001' });
+    expect(pay(150.5).success).toBe(true);
+    expect(pay(0.07).success).toBe(true);
+    expect(pay(1.005).success).toBe(false);
+    expect(
+      paymentSchema.safeParse({ amountBob: 10, reference: 'QR-0001', coversUntil: '30/11/2026' })
+        .success,
+    ).toBe(false);
+  });
+
+  it('requires the bank reference and lets the covered day be left out', () => {
+    expect(paymentSchema.safeParse({ amountBob: 350 }).success).toBe(false);
+    expect(paymentSchema.safeParse({ amountBob: 350, reference: '   ' }).success).toBe(false);
+    expect(paymentSchema.parse({ amountBob: 350, reference: ' QR-0001 ' })).toMatchObject({
+      reference: 'QR-0001',
+      confirmAmountMismatch: false,
+    });
+  });
+
+  it('refuses a reference too short to identify a payment once it is normalised', () => {
+    const pay = (reference: string) => paymentSchema.safeParse({ amountBob: 150, reference });
+    expect(pay('QR-1').success).toBe(false);
+    expect(pay('qr').success).toBe(false);
+    expect(pay('- - - - - - - -').success).toBe(false);
+    expect(pay('12-34-56').success).toBe(true);
+  });
+
+  it('takes a method only if it is YAPE, which is also the default, and keeps the schema strict', () => {
+    const base = { amountBob: 150, reference: 'QR-0001' };
+    expect(paymentSchema.parse(base).method).toBe('YAPE');
+    expect(paymentSchema.parse({ ...base, method: 'YAPE' }).method).toBe('YAPE');
+    for (const method of ['TRANSFER', 'CASH', 'yape', '', null]) {
+      expect(paymentSchema.safeParse({ ...base, method }).success).toBe(false);
+    }
+    expect(paymentSchema.safeParse({ ...base, gateway: 'x' }).success).toBe(false);
+  });
+
+  it('asks five characters of every reason', () => {
+    const base = { amountBob: 150, reference: 'QR-0001' };
+    expect(paymentSchema.safeParse({ ...base, reason: 'beta' }).success).toBe(false);
+    expect(paymentSchema.safeParse({ ...base, reason: 'cortesía' }).success).toBe(true);
+    expect(accountUpdateSchema.safeParse({ status: 'SUSPENDED', reason: 'mora' }).success).toBe(
       false,
     );
-    expect(paymentSchema.safeParse({ amountBob: 10, coversUntil: '30/11/2026' }).success).toBe(
-      false,
+    expect(accountUpdateSchema.safeParse({ status: 'SUSPENDED', reason: 'en mora' }).success).toBe(
+      true,
     );
   });
 
