@@ -21,7 +21,7 @@ concurrency:
 jobs:
   quality:
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 90
     services:
       postgres:
         image: postgres:17.5-alpine
@@ -164,13 +164,47 @@ jobs:
         id: privileges
         continue-on-error: true
         run: sh scripts/verify_database_privileges.sh
-      - run: yarn db:seed:boot && yarn db:seed:boot
-      - run: yarn db:seed:mock && yarn db:seed:mock
-      - run: yarn db:seed:verify
+      # Integracion va ANTES de los seeds: cada spec arma sus propios datos (o llama a
+      # runBootSeeds por su cuenta) y trunca lo que necesita; ninguno lee lo que sembro
+      # el paso de seeds. Asi una siembra lenta no la deja sin correr.
       - name: Run integration tests against PostgreSQL
+        id: integration
+        continue-on-error: true
+        timeout-minutes: 15
         env:
           INTEGRATION_DATABASE_URL: postgresql://observatory_migrator:migrator@127.0.0.1:5432/observatorio_economico
         run: yarn test:integration
+      # La siembra completa no imprime avance y desde septiembre supera la hora en un
+      # Postgres vacio de CI. Tiene techo propio para que, si se cuelga o tarda, no
+      # oculte los pasos siguientes; `Enforce static gates` la marca roja al final.
+      - name: Seed boot catalogues twice (idempotency)
+        id: seeds-boot
+        continue-on-error: true
+        timeout-minutes: 15
+        run: yarn db:seed:boot && yarn db:seed:boot
+      - name: Diagnose slow boot seeds
+        if: steps.seeds-boot.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          echo '--- catalogos que alcanzaron a registrarse en el libro (orden de aplicacion) ---'
+          psql --no-psqlrc "$DATABASE_MIGRATOR_URL" --command "SELECT package_code, applied_at FROM operations.seed_application ORDER BY applied_at"
+          echo '--- consultas activas ---'
+          psql --no-psqlrc "$DATABASE_MIGRATOR_URL" --command "SELECT now() - query_start AS running, left(query, 160) AS query FROM pg_stat_activity WHERE state <> 'idle' AND pid <> pg_backend_pid() ORDER BY query_start"
+          echo '--- tablas con mas filas ---'
+          psql --no-psqlrc "$DATABASE_MIGRATOR_URL" --command "SELECT schemaname || '.' || relname AS tabla, n_live_tup FROM pg_stat_user_tables ORDER BY n_live_tup DESC LIMIT 15"
+      - name: Seed mock data twice (idempotency)
+        id: seeds-mock
+        if: steps.seeds-boot.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: yarn db:seed:mock && yarn db:seed:mock
+      - name: Verify seed idempotency
+        id: seeds-verify
+        if: steps.seeds-mock.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: yarn db:seed:verify
       - name: Confirm mock seeds are rejected in production
         run: AUTH_MODE=jwks AUTH_JWKS_URI=https://identity.example.test/jwks AUTH_ISSUER=https://identity.example.test/ AUTH_AUDIENCE=observatorio NODE_ENV=production yarn db:seed:mock && exit 1 || exit 0
       - run: yarn build
@@ -201,6 +235,7 @@ jobs:
       - name: Run full local Docker workflow
         id: local-docker
         continue-on-error: true
+        timeout-minutes: 15
         run: |
           mkdir -p artifacts/local-stack
           {
@@ -232,10 +267,14 @@ jobs:
           steps.lint.outcome == 'failure' ||
           steps.typecheck.outcome == 'failure' ||
           steps.static-gates.outcome == 'failure' ||
-          steps.privileges.outcome == 'failure')
+          steps.privileges.outcome == 'failure' ||
+          steps.integration.outcome == 'failure' ||
+          steps.seeds-boot.outcome == 'failure' ||
+          steps.seeds-mock.outcome == 'failure' ||
+          steps.seeds-verify.outcome == 'failure')
         run: |
-          echo "format=${{ steps.format-check.outcome }} lint=${{ steps.lint.outcome }} typecheck=${{ steps.typecheck.outcome }} quality=${{ steps.static-gates.outcome }} privileges=${{ steps.privileges.outcome }}"
-          echo '::error title=Static gates::Fallo al menos uno de format:check, lint, typecheck, quality:* o la matriz de privilegios. El resto del flujo se ejecuto igualmente; vea los pasos Check formatting, Lint, Typecheck y Static quality gates.'
+          echo "format=${{ steps.format-check.outcome }} lint=${{ steps.lint.outcome }} typecheck=${{ steps.typecheck.outcome }} quality=${{ steps.static-gates.outcome }} privileges=${{ steps.privileges.outcome }} integration=${{ steps.integration.outcome }} seeds-boot=${{ steps.seeds-boot.outcome }} seeds-mock=${{ steps.seeds-mock.outcome }} seeds-verify=${{ steps.seeds-verify.outcome }}"
+          echo '::error title=Static gates::Fallo al menos uno de format:check, lint, typecheck, quality:*, la matriz de privilegios, integracion o los seeds. El resto del flujo se ejecuto igualmente; vea los pasos Check formatting, Lint, Typecheck y Static quality gates.'
           exit 1
       - name: Stop full local Docker stack
         if: always()
