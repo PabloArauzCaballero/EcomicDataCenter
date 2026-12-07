@@ -37,6 +37,8 @@ def schema_example(schema: dict, components: dict, depth: int = 0):
         required = set(schema.get('required', []))
         result = {}
         for name, property_schema in schema.get('properties', {}).items():
+            if property_schema.get('deprecated') and name not in required:
+                continue  # accepted for compatibility and ignored: not worth showing in an example
             if name in required or len(result) < 4:
                 result[name] = schema_example(property_schema, components, depth + 1)
         return result

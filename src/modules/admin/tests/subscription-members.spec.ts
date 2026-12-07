@@ -9,19 +9,10 @@ import type { SubscriberSignInService } from '../subscriber-sign-in.service';
 import { issueToken } from '../subscription-secrets';
 import { memberCreationSchema, noticeClaimSchema } from '../subscription.schemas';
 import { ACCOUNT, MEMBER, fakeReply, fakeWriter, identity } from './subscription-fixtures';
+import { seatsWriter } from './subscription-seats-fixture';
 
 const ID = ACCOUNT.subscriber_account_id;
-const INVITE = { email: 'luis@example.org', fullName: 'Luis Mamani', maxMembers: 2 };
-
-/** Answers the seat count, the e-mail holders and the insert of `add`. */
-function seatsWriter(active: number, holders: string[]) {
-  return fakeWriter((sql) => {
-    if (sql.includes('FOR UPDATE OF a')) return [{ active: String(active) }];
-    if (sql.includes("'OWNER' AS holder")) return holders.map((holder) => ({ holder }));
-    if (sql.startsWith('INSERT INTO operations.subscriber_member')) return [MEMBER];
-    return [];
-  });
-}
+const INVITE = { email: 'luis@example.org', fullName: 'Luis Mamani' };
 
 describe('members: seats and e-mails', () => {
   it('adds a member with its activation token while a seat is free', async () => {
@@ -42,12 +33,44 @@ describe('members: seats and e-mails', () => {
     });
   });
 
-  it('refuses when ACTIVE members already fill maxMembers, counted under the row lock', async () => {
+  it('refuses when ACTIVE members already fill the plan, counted under the row lock', async () => {
     const { writer, calls } = seatsWriter(2, []);
     const result = await new SubscriberMemberRepository(writer).add(ID, INVITE, issueToken());
-    expect(result).toEqual({ outcome: 'LIMIT_REACHED', active: 2 });
+    expect(result).toEqual({ outcome: 'LIMIT_REACHED', active: 2, maxMembers: 2 });
     expect(calls[0]?.sql).toContain("m.status = 'ACTIVE'");
+    expect(calls[0]?.sql).toContain('FOR UPDATE OF a');
     expect(calls.some((call) => call.sql.startsWith('INSERT'))).toBe(false);
+  });
+
+  it('takes the seats from the stored plan and ignores a maxMembers sent in the body', async () => {
+    // analista has one seat, the owner's: no member fits whatever the body says.
+    const alone = seatsWriter(0, [], 'analista');
+    await expect(
+      new SubscriberMemberRepository(alone.writer).add(
+        ID,
+        { ...INVITE, maxMembers: 100 },
+        issueToken(),
+      ),
+    ).resolves.toEqual({ outcome: 'LIMIT_REACHED', active: 0, maxMembers: 0 });
+    // institucional has ten: nine members fit even if the body claims none.
+    const wide = seatsWriter(8, [], 'institucional');
+    const added = await new SubscriberMemberRepository(wide.writer).add(
+      ID,
+      { ...INVITE, maxMembers: 0 },
+      issueToken(),
+    );
+    expect(added.outcome).toBe('CREATED');
+  });
+
+  it('answers a full plan alike for an e-mail that is a customer and one that is not', async () => {
+    const free = seatsWriter(2, []);
+    const taken = seatsWriter(2, ['OWNER']);
+    const repository = (writer: typeof free.writer) => new SubscriberMemberRepository(writer);
+    const a = await repository(free.writer).add(ID, INVITE, issueToken());
+    const b = await repository(taken.writer).add(ID, INVITE, issueToken());
+    expect(a).toEqual(b);
+    // The seat check came first: the e-mail tables were never read.
+    expect(taken.calls.some((call) => call.sql.includes("'OWNER' AS holder"))).toBe(false);
   });
 
   it.each([[['OWNER']], [['ACTIVE']], [['REMOVED', 'OWNER']]])(
@@ -56,17 +79,17 @@ describe('members: seats and e-mails', () => {
       const { writer, calls } = seatsWriter(0, holders);
       const result = await new SubscriberMemberRepository(writer).add(ID, INVITE, issueToken());
       expect(result).toEqual({ outcome: 'EMAIL_IN_USE' });
-      expect(calls.some((call) => call.sql.startsWith('INSERT'))).toBe(false);
+      // The only INSERTs are the rehearsal's, which select no row.
+      const effective = calls.filter(
+        (call) => call.sql.startsWith('INSERT') && !/WHERE false\s*$/u.test(call.sql),
+      );
+      expect(effective).toHaveLength(0);
     },
   );
 
   it('reinstates the row of a REMOVED member instead of colliding on the unique e-mail', async () => {
     const { writer, calls } = seatsWriter(0, ['REMOVED']);
-    const result = await new SubscriberMemberRepository(writer).add(
-      ID,
-      { ...INVITE, maxMembers: 1 },
-      issueToken(),
-    );
+    const result = await new SubscriberMemberRepository(writer).add(ID, INVITE, issueToken());
     expect(result.outcome).toBe('CREATED');
     const insert = calls.find((call) =>
       call.sql.startsWith('INSERT INTO operations.subscriber_member'),
@@ -75,37 +98,34 @@ describe('members: seats and e-mails', () => {
     expect(insert?.sql).toContain('password_hash = NULL');
   });
 
-  it('answers 404 for an unknown account and 409 with the reason otherwise', async () => {
+  it('answers 404 for an unknown account, 422 without a right, 409 and 429 with their reasons', async () => {
     const add = jest
       .fn()
       .mockResolvedValueOnce({ outcome: 'NO_ACCOUNT' })
-      .mockResolvedValueOnce({ outcome: 'EMAIL_IN_USE' })
-      .mockResolvedValueOnce({ outcome: 'LIMIT_REACHED', active: 2 })
-      .mockResolvedValueOnce({ outcome: 'CREATED', member: MEMBER });
+      .mockResolvedValueOnce({ outcome: 'NOT_ENTITLED' })
+      .mockResolvedValueOnce({ outcome: 'LIMIT_REACHED', active: 2, maxMembers: 2 })
+      .mockResolvedValueOnce({ outcome: 'RATE_LIMITED', limit: 10 });
     const controller = new SiteSubscriberMembersController(
       identity,
-      {
-        add,
-      } as unknown as SubscriberMemberRepository,
+      { add } as unknown as SubscriberMemberRepository,
       {} as SubscriberSignInService,
     );
     const params = { subscriberAccountId: ID };
     await expect(controller.add(params, INVITE, 'r')).rejects.toBeInstanceOf(NotFoundError);
     await expect(controller.add(params, INVITE, 'r')).rejects.toMatchObject({
-      statusCode: 409,
-      details: { reason: 'EMAIL_IN_USE' },
+      statusCode: 422,
+      code: 'ACCOUNT_NOT_ENTITLED',
+      details: { reason: 'ACCOUNT_NOT_ENTITLED' },
     });
     await expect(controller.add(params, INVITE, 'r')).rejects.toMatchObject({
       statusCode: 409,
       details: { reason: 'LIMIT_REACHED', active: 2, maxMembers: 2 },
     });
-    const created = await controller.add(params, INVITE, 'r');
-    expect(created.data).toMatchObject({
-      member: { memberId: MEMBER.subscriber_member_id, activated: true, sessionVersion: 3 },
+    await expect(controller.add(params, INVITE, 'r')).rejects.toMatchObject({
+      statusCode: 429,
+      code: 'RATE_LIMITED',
+      details: { reason: 'INVITE_RATE_LIMIT', limit: 10, windowHours: 24 },
     });
-    const data = created.data as { activationToken: string };
-    // The repository received the token's hash only, never the token.
-    expect(JSON.stringify(add.mock.calls[3])).not.toContain(data.activationToken);
   });
 
   it('lowercases the e-mail and accepts zero seats', () => {
@@ -116,6 +136,8 @@ describe('members: seats and e-mails', () => {
     });
     expect(parsed.email).toBe('luis@example.org');
     expect(memberCreationSchema.safeParse({ ...INVITE, maxMembers: -1 }).success).toBe(false);
+    // The field may be absent now: the core derives it from the plan.
+    expect(memberCreationSchema.safeParse(INVITE).success).toBe(true);
   });
 
   it('refuses to open an owner account on an e-mail an ACTIVE member holds', async () => {

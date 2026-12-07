@@ -36,11 +36,30 @@ export class SiteSubscriberNoticesController {
   async candidates(@RequestId() requestId: string): Promise<AdminEnvelope<unknown>> {
     const now = new Date();
     const rows = await this.notices.candidates();
-    const items = rows.map((row) => ({
-      account: toAccountSummary(row.account, now),
-      usage: row.usage,
-      members: row.members,
-    }));
+    // Every notice the site can send (usage at 80 %, expiry within five days,
+    // grace) needs an account with a right now, so the rest are not listed, and
+    // each entry carries only what the notice is built from: no tax id, legal
+    // name, organization, lock or session version. The site's own decision
+    // logic reads exactly these fields.
+    const items = rows.flatMap((row) => {
+      const account = toAccountSummary(row.account, now);
+      if (!account.entitled) return [];
+      return [
+        {
+          account: {
+            subscriberAccountId: account.subscriberAccountId,
+            email: account.email,
+            fullName: account.fullName,
+            planCode: account.planCode,
+            effectiveStatus: account.effectiveStatus,
+            entitled: account.entitled,
+            paidUntil: account.paidUntil,
+          },
+          usage: row.usage,
+          members: row.members,
+        },
+      ];
+    });
     return answer(this.identity, { items }, requestId, now);
   }
 

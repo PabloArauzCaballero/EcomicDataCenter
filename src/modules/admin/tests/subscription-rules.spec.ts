@@ -30,7 +30,7 @@ const DAY = 24 * 60 * 60 * 1000;
 describe('subscriber passwords', () => {
   it('hashes as scrypt$N$r$p$salt$hash and verifies the same password', async () => {
     const stored = await hashPassword('correct horse battery');
-    expect(stored).toMatch(/^scrypt\$16384\$8\$1\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/u);
+    expect(stored).toMatch(/^scrypt\$32768\$8\$3\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/u);
     await expect(verifyPassword('correct horse battery', stored)).resolves.toBe(true);
   });
 
@@ -240,7 +240,8 @@ describe('payment and account rules', () => {
     expect(accountCreationSchema.safeParse({ ...base, extra: true }).success).toBe(false);
   });
 
-  it('defaults to one active key', () => {
-    expect(apiKeyCreationSchema.parse({ label: 'Producción' }).maxActiveKeys).toBe(1);
+  it('still accepts a maxActiveKeys from the site, which the core then ignores', () => {
+    expect(apiKeyCreationSchema.parse({ label: 'Producción' }).maxActiveKeys).toBeUndefined();
+    expect(apiKeyCreationSchema.safeParse({ label: 'x', maxActiveKeys: 100 }).success).toBe(true);
   });
 });
