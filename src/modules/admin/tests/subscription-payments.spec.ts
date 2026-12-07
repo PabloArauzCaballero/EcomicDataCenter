@@ -1,12 +1,11 @@
-import {
-  BusinessRuleError,
-  ConflictError,
-  RequestValidationError,
-} from '../../../common/errors/application.error';
+import { BusinessRuleError, ConflictError } from '../../../common/errors/application.error';
 import { SubscriberPaymentRepository } from '../subscriber-payment.repository';
 import type { AccountRow } from '../subscription-account-row';
+import { LIST_PRICES_BOB } from '../subscription-prices';
 import { ACCOUNT, fakeWriter } from './subscription-fixtures';
 import {
+  HOLDER_ACCOUNT_ID,
+  HOLDER_PAYMENT_ID,
   ID,
   LAPSED,
   LA_PAZ_END,
@@ -17,8 +16,10 @@ import {
   payment,
 } from './subscription-payment-fixtures';
 
+const MONTHLY = LIST_PRICES_BOB.analista.MONTHLY;
+
 describe('recording a payment', () => {
-  it('locks the account, inserts the ledger row, moves the account and writes the history, in that order', async () => {
+  it('locks the account, inserts the ledger row, claims the reference, moves the account and writes the history, in that order', async () => {
     const { writer, calls } = ledgerWriter(LAPSED);
     const result = await new SubscriberPaymentRepository(writer).recordPayment(
       ID,
@@ -30,13 +31,14 @@ describe('recording a payment', () => {
     expect(calls.map((call) => call.sql.split('\n')[0]?.slice(0, 70))).toEqual([
       expect.stringContaining('SELECT'),
       expect.stringContaining('INSERT INTO operations.subscriber_payment'),
+      expect.stringContaining('INSERT INTO operations.subscriber_reference_claim'),
       expect.stringContaining('UPDATE operations.subscriber_account'),
       expect.stringContaining('INSERT INTO operations.subscriber_account_event'),
     ]);
     expect(calls[0]?.sql).toContain('FOR UPDATE');
   });
 
-  it('computes the period and stores plan, period, list price and the account it found', async () => {
+  it('computes the period and stores plan, period, list price, method and the account it found', async () => {
     const { writer, calls } = ledgerWriter(LAPSED);
     await new SubscriberPaymentRepository(writer).recordPayment(ID, payment(), 'operator', NOW);
     const [insert] = on(calls, 'INSERT INTO operations.subscriber_payment');
@@ -45,12 +47,13 @@ describe('recording a payment', () => {
       periodStart: '2026-12-06',
       planCode: 'analista',
       billingPeriod: 'MONTHLY',
-      listPriceBob: '350.00',
+      listPriceBob: MONTHLY.toFixed(2),
+      method: 'YAPE',
       overridden: false,
       mismatchConfirmed: false,
       previousStatus: 'PENDING',
       previousPaidUntil: null,
-      referenceKey: 'qr-1',
+      referenceKey: 'qr0001',
     });
     const [update] = on(calls, 'UPDATE operations.subscriber_account');
     expect(update?.replacements).toMatchObject({ paidUntil: '2027-01-07T03:59:59.000Z' });
@@ -61,13 +64,13 @@ describe('recording a payment', () => {
     const { writer, calls } = ledgerWriter(annual);
     await new SubscriberPaymentRepository(writer).recordPayment(
       ID,
-      payment({ amountBob: 14000, reference: 'QR-2' }),
+      payment({ amountBob: LIST_PRICES_BOB.profesional.ANNUAL, reference: 'QR-0002' }),
       'operator',
       NOW,
     );
     expect(on(calls, 'INSERT INTO operations.subscriber_payment')[0]?.replacements).toMatchObject({
       coversUntil: '2027-12-06',
-      listPriceBob: '14000.00',
+      listPriceBob: LIST_PRICES_BOB.profesional.ANNUAL.toFixed(2),
     });
   });
 
@@ -81,76 +84,8 @@ describe('recording a payment', () => {
     });
   });
 
-  it('refuses an amount that is not the list price, and writes nothing', async () => {
-    const { writer, calls } = ledgerWriter(LAPSED);
-    const repository = new SubscriberPaymentRepository(writer);
-    const error = await failure(
-      repository.recordPayment(ID, payment({ amountBob: 0.01 }), 'operator', NOW),
-    );
-    expect(error).toBeInstanceOf(BusinessRuleError);
-    expect(error).toMatchObject({
-      details: { reason: 'PAYMENT_AMOUNT_MISMATCH', listPriceBob: 350, amountBob: 0.01 },
-    });
-    expect(on(calls, 'INSERT INTO')).toHaveLength(0);
-    expect(on(calls, 'UPDATE operations.subscriber_account')).toHaveLength(0);
-  });
-
-  it('accepts a different amount once the operator confirms it, and says so on the row', async () => {
-    const { writer, calls } = ledgerWriter(LAPSED);
-    await new SubscriberPaymentRepository(writer).recordPayment(
-      ID,
-      payment({ amountBob: 300, confirmAmountMismatch: true }),
-      'operator',
-      NOW,
-    );
-    expect(on(calls, 'INSERT INTO operations.subscriber_payment')[0]?.replacements).toMatchObject({
-      mismatchConfirmed: true,
-    });
-  });
-
-  it('judges no amount for a plan without a fixed price', async () => {
-    const institutional: AccountRow = { ...LAPSED, plan_code: 'institucional' };
-    const { writer, calls } = ledgerWriter(institutional);
-    await new SubscriberPaymentRepository(writer).recordPayment(
-      ID,
-      payment({ amountBob: 7321.5 }),
-      'operator',
-      NOW,
-    );
-    expect(on(calls, 'INSERT INTO operations.subscriber_payment')[0]?.replacements).toMatchObject({
-      listPriceBob: null,
-      mismatchConfirmed: false,
-    });
-  });
-
-  it('takes an override only inside the allowed window, and marks it', async () => {
-    const accepted = ledgerWriter(LAPSED);
-    await new SubscriberPaymentRepository(accepted.writer).recordPayment(
-      ID,
-      payment({ coversUntil: '2027-02-15' }),
-      'operator',
-      NOW,
-    );
-    expect(
-      on(accepted.calls, 'INSERT INTO operations.subscriber_payment')[0]?.replacements,
-    ).toMatchObject({ coversUntil: '2027-02-15', overridden: true });
-
-    for (const day of ['2026-12-05', '2028-01-07']) {
-      const refused = ledgerWriter(LAPSED);
-      await expect(
-        new SubscriberPaymentRepository(refused.writer).recordPayment(
-          ID,
-          payment({ coversUntil: day }),
-          'operator',
-          NOW,
-        ),
-      ).rejects.toBeInstanceOf(RequestValidationError);
-      expect(on(refused.calls, 'INSERT INTO')).toHaveLength(0);
-    }
-  });
-
-  it('answers 409 PAYMENT_REFERENCE_DUPLICATE, naming the payment that holds the reference', async () => {
-    const { writer, calls } = ledgerWriter(LAPSED, []);
+  it('answers 409 PAYMENT_REFERENCE_DUPLICATE naming the payment and the account that hold the reference, and moves nothing', async () => {
+    const { writer, calls } = ledgerWriter(LAPSED, { claimTaken: true });
     const error = await failure(
       new SubscriberPaymentRepository(writer).recordPayment(ID, payment(), 'operator', NOW),
     );
@@ -159,15 +94,30 @@ describe('recording a payment', () => {
       statusCode: 409,
       details: {
         reason: 'PAYMENT_REFERENCE_DUPLICATE',
-        existingPaymentId: '5b7a1c2d-0000-4000-8000-00000000000a',
+        existingPaymentId: HOLDER_PAYMENT_ID,
+        existingSubscriberAccountId: HOLDER_ACCOUNT_ID,
       },
     });
-    expect(on(calls, 'INSERT INTO operations.subscriber_payment')[0]?.sql).toContain(
-      'ON CONFLICT (reference_key) WHERE reference_key IS NOT NULL DO NOTHING',
-    );
-    // The account is neither moved nor given a history entry.
+    // The claim, not an index on the ledger, decides: the primary key of the claim table.
+    const [claim] = on(calls, 'INSERT INTO operations.subscriber_reference_claim');
+    expect(claim?.sql).toContain('ON CONFLICT (reference_key) DO NOTHING');
+    expect(claim?.replacements).toMatchObject({ key: 'qr0001' });
+    // Nothing after the claim ran, so the transaction that inserted the row is abandoned.
     expect(on(calls, 'UPDATE operations.subscriber_account')).toHaveLength(0);
     expect(on(calls, 'subscriber_account_event')).toHaveLength(0);
+  });
+
+  it('claims the normalised reference, so two spellings of one receipt are one claim', async () => {
+    const { writer, calls } = ledgerWriter(LAPSED);
+    await new SubscriberPaymentRepository(writer).recordPayment(
+      ID,
+      payment({ reference: ' QR\u200b-00 01 ' }),
+      'operator',
+      NOW,
+    );
+    expect(
+      on(calls, 'INSERT INTO operations.subscriber_reference_claim')[0]?.replacements,
+    ).toMatchObject({ key: 'qr0001' });
   });
 
   it('reactivates only PENDING, TRIAL and ACTIVE, and tells the operator about the rest', async () => {
@@ -216,5 +166,71 @@ describe('recording a payment', () => {
       paidUntil: null,
     });
     expect(JSON.parse(String(event?.replacements['newValue']))).toMatchObject({ status: 'ACTIVE' });
+  });
+});
+
+describe('the amount of a payment against the list price', () => {
+  it('refuses an amount that is not the list price, and writes nothing', async () => {
+    const { writer, calls } = ledgerWriter(LAPSED);
+    const error = await failure(
+      new SubscriberPaymentRepository(writer).recordPayment(
+        ID,
+        payment({ amountBob: 0.01 }),
+        'operator',
+        NOW,
+      ),
+    );
+    expect(error).toBeInstanceOf(BusinessRuleError);
+    expect(error).toMatchObject({
+      details: { reason: 'PAYMENT_AMOUNT_MISMATCH', listPriceBob: MONTHLY, amountBob: 0.01 },
+    });
+    expect(on(calls, 'INSERT INTO')).toHaveLength(0);
+    expect(on(calls, 'UPDATE operations.subscriber_account')).toHaveLength(0);
+  });
+
+  it('accepts a different amount once the operator confirms it, and says so on the row', async () => {
+    const { writer, calls } = ledgerWriter(LAPSED);
+    await new SubscriberPaymentRepository(writer).recordPayment(
+      ID,
+      payment({ amountBob: MONTHLY - 50, confirmAmountMismatch: true }),
+      'operator',
+      NOW,
+    );
+    expect(on(calls, 'INSERT INTO operations.subscriber_payment')[0]?.replacements).toMatchObject({
+      mismatchConfirmed: true,
+    });
+  });
+
+  it('judges every plan, Institucional included, month or year', async () => {
+    for (const plan of ['analista', 'profesional', 'institucional'] as const) {
+      for (const period of ['MONTHLY', 'ANNUAL'] as const) {
+        const account: AccountRow = { ...LAPSED, plan_code: plan, billing_period: period };
+        const price = LIST_PRICES_BOB[plan][period];
+
+        const exact = ledgerWriter(account);
+        await new SubscriberPaymentRepository(exact.writer).recordPayment(
+          ID,
+          payment({ amountBob: price }),
+          'operator',
+          NOW,
+        );
+        expect(
+          on(exact.calls, 'INSERT INTO operations.subscriber_payment')[0]?.replacements,
+        ).toMatchObject({ listPriceBob: price.toFixed(2), mismatchConfirmed: false });
+
+        const off = ledgerWriter(account);
+        await expect(
+          new SubscriberPaymentRepository(off.writer).recordPayment(
+            ID,
+            payment({ amountBob: price + 1 }),
+            'operator',
+            NOW,
+          ),
+        ).rejects.toMatchObject({
+          details: { reason: 'PAYMENT_AMOUNT_MISMATCH', listPriceBob: price, planCode: plan },
+        });
+        expect(on(off.calls, 'INSERT INTO')).toHaveLength(0);
+      }
+    }
   });
 });

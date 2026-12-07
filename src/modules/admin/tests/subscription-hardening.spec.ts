@@ -7,7 +7,8 @@ import { SubscriberMemberRepository } from '../subscriber-member.repository';
 import { SubscriberPaymentRepository } from '../subscriber-payment.repository';
 import { SubscriberSessionRepository } from '../subscriber-session.repository';
 import type { SubscriberSignInService } from '../subscriber-sign-in.service';
-import { endOfLaPazDay, toAccountSummary } from '../subscription-account-row';
+import { toAccountSummary } from '../subscription-account-row';
+import { LIST_PRICES_BOB } from '../subscription-prices';
 import { issueToken } from '../subscription-secrets';
 import { accountUpdateSchema } from '../subscription.schemas';
 import {
@@ -37,9 +38,11 @@ describe('payments only move paid_until forward', () => {
     await payments.recordPayment(
       ID,
       {
-        amountBob: 350,
-        reference: 'QR-1',
+        amountBob: LIST_PRICES_BOB.analista.MONTHLY,
+        reference: 'QR-000001',
+        method: 'YAPE',
         coversUntil: '2026-12-31',
+        reason: 'ajuste por cortesía',
         confirmAmountMismatch: false,
       },
       'operator',

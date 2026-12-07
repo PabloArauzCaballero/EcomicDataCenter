@@ -1,4 +1,4 @@
-import { ConflictError } from '../../../common/errors/application.error';
+import { ConflictError, RequestValidationError } from '../../../common/errors/application.error';
 import { SubscriberAdminRepository } from '../subscriber-admin.repository';
 import { ACCOUNT, fakeWriter, type RecordedQuery } from './subscription-fixtures';
 import { ID, failure, on } from './subscription-payment-fixtures';
@@ -7,13 +7,64 @@ describe('changing an account by hand', () => {
   const eventsOf = (calls: RecordedQuery[]) =>
     on(calls, 'INSERT INTO operations.subscriber_account_event').map((call) => call.replacements);
 
+  it('refuses a state change without a reason of five characters, before anything else', async () => {
+    for (const change of [
+      { status: 'SUSPENDED' as const },
+      { status: 'SUSPENDED' as const, reason: 'mora' },
+    ]) {
+      const { writer, calls } = fakeWriter((sql) => (sql.includes('FOR UPDATE') ? [ACCOUNT] : []));
+      const error = await failure(
+        new SubscriberAdminRepository(writer).update(ID, change, 'operator'),
+      );
+      expect(error).toBeInstanceOf(RequestValidationError);
+      expect((error as RequestValidationError).details).toHaveProperty('reason');
+      expect(on(calls, 'UPDATE operations.subscriber_account')).toHaveLength(0);
+    }
+  });
+
+  it('needs the reason, and the paid time, to activate a TRIAL account by hand', async () => {
+    const trial = { ...ACCOUNT, status: 'TRIAL' as const };
+    const noReason = fakeWriter((sql) => (sql.includes('FOR UPDATE') ? [trial] : []));
+    await expect(
+      new SubscriberAdminRepository(noReason.writer).update(ID, { status: 'ACTIVE' }, 'operator'),
+    ).rejects.toBeInstanceOf(RequestValidationError);
+
+    const noDays = fakeWriter((sql) =>
+      sql.includes('FOR UPDATE') ? [{ ...trial, paid_until: null }] : [],
+    );
+    await expect(
+      new SubscriberAdminRepository(noDays.writer).update(
+        ID,
+        { status: 'ACTIVE', reason: 'cortesía de lanzamiento' },
+        'operator',
+      ),
+    ).rejects.toMatchObject({ details: { reason: 'PAYMENT_REQUIRED' } });
+
+    const ok = fakeWriter((sql) => {
+      if (sql.includes('FOR UPDATE')) return [trial];
+      return sql.startsWith('UPDATE') ? [ACCOUNT] : [];
+    });
+    await new SubscriberAdminRepository(ok.writer).update(
+      ID,
+      { status: 'ACTIVE', reason: 'cortesía de lanzamiento' },
+      'operator',
+    );
+    expect(eventsOf(ok.calls)).toEqual([
+      expect.objectContaining({ kind: 'STATUS_CHANGED', reason: 'cortesía de lanzamiento' }),
+    ]);
+  });
+
   it('refuses to bring a CANCELLED account back without a payment since', async () => {
     const { writer, calls } = fakeWriter((sql) => {
       if (sql.includes('FOR UPDATE')) return [{ ...ACCOUNT, status: 'CANCELLED' }];
       return [];
     });
     const error = await failure(
-      new SubscriberAdminRepository(writer).update(ID, { status: 'ACTIVE' }, 'operator'),
+      new SubscriberAdminRepository(writer).update(
+        ID,
+        { status: 'ACTIVE', reason: 'el cliente volvió' },
+        'operator',
+      ),
     );
     expect(error).toBeInstanceOf(ConflictError);
     expect(error).toMatchObject({
@@ -49,7 +100,11 @@ describe('changing an account by hand', () => {
   it('refuses a status that is not a way out of the current one', async () => {
     const { writer } = fakeWriter((sql) => (sql.includes('FOR UPDATE') ? [ACCOUNT] : []));
     await expect(
-      new SubscriberAdminRepository(writer).update(ID, { status: 'TRIAL' }, 'operator'),
+      new SubscriberAdminRepository(writer).update(
+        ID,
+        { status: 'TRIAL', reason: 'volver a la prueba' },
+        'operator',
+      ),
     ).rejects.toMatchObject({ details: { reason: 'INVALID_STATUS_TRANSITION' } });
   });
 

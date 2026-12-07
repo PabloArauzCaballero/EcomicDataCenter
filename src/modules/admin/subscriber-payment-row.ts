@@ -1,7 +1,7 @@
 import { QueryTypes, type Sequelize, type Transaction } from 'sequelize';
 import { ACCOUNT_COLUMNS, type AccountRow } from './subscription-account-row';
 import type { LedgerEntry } from './subscription-billing';
-import type { AccountStatus, BillingPeriod, PlanCode } from './subscription.schemas';
+import type { AccountStatus, BillingPeriod, PaymentMethod, PlanCode } from './subscription.schemas';
 
 export type PaymentKind = 'PAYMENT' | 'REVERSAL';
 
@@ -17,6 +17,8 @@ export interface PaymentRow {
   readonly kind: PaymentKind;
   readonly reverses_payment_id: string | null;
   readonly reason: string | null;
+  /** Null on rows recorded before the method was kept. */
+  readonly payment_method: PaymentMethod | null;
   readonly plan_code: PlanCode | null;
   readonly billing_period: BillingPeriod | null;
   readonly period_start: string | null;
@@ -31,7 +33,8 @@ export const PAYMENT_COLUMNS = `
   subscriber_payment_id::text AS subscriber_payment_id,
   subscriber_account_id::text AS subscriber_account_id, amount_bob::text AS amount_bob,
   to_char(covers_until, 'YYYY-MM-DD') AS covers_until, reference, recorded_by, recorded_at,
-  kind, reverses_payment_id::text AS reverses_payment_id, reason, plan_code, billing_period,
+  kind, reverses_payment_id::text AS reverses_payment_id, reason, payment_method, plan_code,
+  billing_period,
   to_char(period_start, 'YYYY-MM-DD') AS period_start, list_price_bob::text AS list_price_bob,
   coverage_overridden, amount_mismatch_confirmed`;
 
@@ -84,7 +87,11 @@ export type VoidOutcome =
   | { readonly outcome: 'NO_ACCOUNT' }
   | { readonly outcome: 'NO_PAYMENT' }
   | { readonly outcome: 'NOT_A_PAYMENT' }
-  | { readonly outcome: 'ALREADY_VOIDED' };
+  | { readonly outcome: 'ALREADY_VOIDED' }
+  /** Another payment covers a later day; it has to be reversed first. */
+  | { readonly outcome: 'NOT_LATEST'; readonly latestPaymentId: string }
+  /** The account's first payment predates the snapshots: what it was before is unknown. */
+  | { readonly outcome: 'PREDATES_SNAPSHOT' };
 
 /** Locks the account row until the transaction ends, so its ledger changes one at a time. */
 export async function lockAccount(

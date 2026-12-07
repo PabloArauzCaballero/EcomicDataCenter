@@ -1,8 +1,8 @@
 import { QueryTypes, type Sequelize, type Transaction } from 'sequelize';
-import { ConflictError } from '../../common/errors/application.error';
+import { ConflictError, RequestValidationError } from '../../common/errors/application.error';
 import { recordAccountEvent } from './subscriber-account-event';
 import { ACCOUNT_COLUMNS, type AccountRow } from './subscription-account-row';
-import { judgeStatusTransition } from './subscription-billing';
+import { MIN_REASON_LENGTH, judgeStatusTransition } from './subscription-billing';
 import type { AccountUpdate } from './subscription.schemas';
 
 /**
@@ -13,8 +13,9 @@ import type { AccountUpdate } from './subscription.schemas';
  * applied, and the history written, in one transaction. A plan or billing period
  * change and a status change each leave an event with the old and new values,
  * the actor and the reason. Status moves must be ones an operator may make by
- * hand (`judgeStatusTransition`): a CANCELLED account does not come back by
- * PATCH alone, and nothing becomes ACTIVE without paid time on it.
+ * hand (`judgeStatusTransition`) and say why (400 without a reason of 5
+ * characters): a CANCELLED account does not come back by PATCH alone, and
+ * nothing becomes ACTIVE without paid time on it.
  * Returns null when the account does not exist.
  */
 export async function changeAccount(
@@ -42,7 +43,13 @@ export async function changeAccount(
         before.status === 'CANCELLED' && toStatus === 'ACTIVE'
           ? await paidSinceCancellation(writer, subscriberAccountId, transaction)
           : false,
+      reason: change.reason ?? null,
     });
+    if (verdict === 'REASON_REQUIRED') {
+      throw new RequestValidationError({
+        reason: `A reason of at least ${MIN_REASON_LENGTH} characters is required to change the status`,
+      });
+    }
     if (verdict === 'NOT_ALLOWED' || verdict === 'PAYMENT_REQUIRED') {
       throw new ConflictError(
         verdict === 'PAYMENT_REQUIRED'

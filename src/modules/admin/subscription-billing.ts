@@ -1,31 +1,12 @@
 import { endOfLaPazDay } from './subscription-account-row';
-import type { AccountStatus, BillingPeriod, PlanCode } from './subscription.schemas';
+import type { AccountStatus, BillingPeriod } from './subscription.schemas';
+
+export { LIST_PRICES_BOB, listPriceBob } from './subscription-prices';
+export { MIN_REFERENCE_KEY_LENGTH, referenceError, referenceKey } from './subscription-reference';
 
 /**
- * What a plan costs and how long a payment lasts, decided by the core.
- *
- * The prices are the dashboard's: `src/lib/plans.ts` in observatorio-dashboard,
- * decided in `docs/plan-monetizacion-2026-10-27.md` (Analista Bs 350 a month,
- * Profesional Bs 1.400, Institucional «desde» Bs 5.000 by quotation; the annual
- * price is ten months). They are copied here — and pinned by a spec — because
- * the operator records a payment against the core, which must be able to say
- * whether the amount fits the plan instead of trusting what was typed. Change a
- * price in both places.
- *
- * A `null` price means «no fixed price»: Institucional is quoted case by case,
- * so no amount is judged for it.
- */
-export const LIST_PRICES_BOB: Readonly<
-  Record<PlanCode, Readonly<Record<BillingPeriod, number | null>>>
-> = {
-  analista: { MONTHLY: 350, ANNUAL: 3500 },
-  profesional: { MONTHLY: 1400, ANNUAL: 14000 },
-  institucional: { MONTHLY: null, ANNUAL: null },
-};
-
-/**
- * Months of access one payment buys. The annual price is ten months' worth and
- * grants twelve: that is the discount.
+ * Months of access one payment buys. The annual price is ten months' worth
+ * (`LIST_PRICES_BOB`) and grants twelve: that is the discount.
  */
 export const MONTHS_OF_ACCESS: Readonly<Record<BillingPeriod, number>> = {
   MONTHLY: 1,
@@ -34,10 +15,6 @@ export const MONTHS_OF_ACCESS: Readonly<Record<BillingPeriod, number>> = {
 
 /** The furthest an operator may push a covered day past today, in months. */
 export const MAX_COVERAGE_AHEAD_MONTHS = 13;
-
-export function listPriceBob(planCode: PlanCode, billingPeriod: BillingPeriod): number | null {
-  return LIST_PRICES_BOB[planCode][billingPeriod];
-}
 
 /** True when two amounts in bolivianos are the same to the centavo. */
 export function sameAmount(left: number, right: number): boolean {
@@ -94,14 +71,6 @@ export function addMonths(day: string, months: number): string {
   const lastOfTarget = daysIn(targetYear, targetMonth);
   const wasLastDay = date === daysIn(year, month);
   return format(targetYear, targetMonth, wasLastDay ? lastOfTarget : Math.min(date, lastOfTarget));
-}
-
-/**
- * The bank reference as it is compared: no whitespace, lowercase. «AB 12» and
- * «ab12» are the same transfer, so recording both must collide.
- */
-export function referenceKey(reference: string): string {
-  return reference.replace(/\s+/gu, '').toLowerCase();
 }
 
 export interface Coverage {
@@ -170,6 +139,43 @@ export interface LedgerEntry {
   readonly previousStatus: AccountStatus | null;
 }
 
+function standingPayments(entries: readonly LedgerEntry[]): LedgerEntry[] {
+  const reversed = new Set(
+    entries.filter((entry) => entry.kind === 'REVERSAL').map((entry) => entry.reversesPaymentId),
+  );
+  return entries.filter((entry) => entry.kind === 'PAYMENT' && !reversed.has(entry.paymentId));
+}
+
+/**
+ * The one payment of the account that may be reversed: among those that stand,
+ * the one that covers the latest day, and the last recorded of two that tie.
+ *
+ * Only the latest can go. `paid_until` is the latest covered day, so reversing
+ * an earlier payment would leave it where it was and hand its period over for
+ * free; the operator reverses the later ones first. `entries` must be in
+ * recording order. Null when nothing stands.
+ */
+export function latestStandingPaymentId(entries: readonly LedgerEntry[]): string | null {
+  let latest: LedgerEntry | null = null;
+  for (const entry of standingPayments(entries)) {
+    if (latest === null || entry.coversUntil >= latest.coversUntil) latest = entry;
+  }
+  return latest?.paymentId ?? null;
+}
+
+/**
+ * Whether reversing `paymentId` would have to guess what the account was before
+ * its first payment. That is the case when it leaves no payment standing and the
+ * first payment of the account was recorded before 0110, so it kept no snapshot
+ * of the status it found: sending the account to PENDING would be an invention.
+ */
+export function reversalNeedsSnapshot(entries: readonly LedgerEntry[], paymentId: string): boolean {
+  const remaining = standingPayments(entries).filter((entry) => entry.paymentId !== paymentId);
+  if (remaining.length > 0) return false;
+  const first = entries.find((entry) => entry.kind === 'PAYMENT');
+  return first !== undefined && first.previousStatus === null;
+}
+
 /**
  * What `paid_until` and `status` are once some payments are reversed, computed
  * from the ledger and not from what is stored.
@@ -187,12 +193,8 @@ export function recomputeEntitlement(
   status: AccountStatus,
   entries: readonly LedgerEntry[],
 ): { paidUntil: Date | null; status: AccountStatus } {
-  const reversed = new Set(
-    entries.filter((entry) => entry.kind === 'REVERSAL').map((entry) => entry.reversesPaymentId),
-  );
-  const payments = entries.filter((entry) => entry.kind === 'PAYMENT');
-  const standing = payments.filter((entry) => !reversed.has(entry.paymentId));
-  const first = payments[0];
+  const standing = standingPayments(entries);
+  const first = entries.find((entry) => entry.kind === 'PAYMENT');
 
   const instants = standing.map((entry) => endOfLaPazDay(entry.coversUntil).getTime());
   if (first?.previousPaidUntil) instants.push(first.previousPaidUntil.getTime());
@@ -214,25 +216,34 @@ const STATUS_TRANSITIONS: Readonly<Record<AccountStatus, readonly AccountStatus[
   CANCELLED: ['ACTIVE'],
 };
 
-export type TransitionVerdict = 'UNCHANGED' | 'ALLOWED' | 'NOT_ALLOWED' | 'PAYMENT_REQUIRED';
+export type TransitionVerdict =
+  'UNCHANGED' | 'ALLOWED' | 'NOT_ALLOWED' | 'REASON_REQUIRED' | 'PAYMENT_REQUIRED';
+
+/** Shortest reason an operator must give to change a status by hand. */
+export const MIN_REASON_LENGTH = 5;
 
 /**
  * Whether an operator may move an account from one status to another by hand.
  *
  * TRIAL and PENDING are only ever the start of an account, never a place to go
- * back to. Activating needs some paid time on the account (`paid_until` set),
- * and a CANCELLED account comes back only after a payment recorded since the
- * cancellation: leaving CANCELLED by PATCH alone would hand back an access that
- * was ended, with a `paid_until` that may still be in the future.
+ * back to. Every real change needs a reason (`MIN_REASON_LENGTH` characters),
+ * which the history keeps: moving a TRIAL account to ACTIVE with no payment on
+ * it is a courtesy that must say why. Activating needs some paid time on the
+ * account (`paid_until` set), and a CANCELLED account comes back only after a
+ * payment recorded since the cancellation: leaving CANCELLED by PATCH alone
+ * would hand back an access that was ended, with a `paid_until` that may still
+ * be in the future.
  */
 export function judgeStatusTransition(input: {
   readonly from: AccountStatus;
   readonly to: AccountStatus;
   readonly hasPaidUntil: boolean;
   readonly paidSinceCancellation: boolean;
+  readonly reason: string | null;
 }): TransitionVerdict {
   if (input.from === input.to) return 'UNCHANGED';
   if (!STATUS_TRANSITIONS[input.from].includes(input.to)) return 'NOT_ALLOWED';
+  if ((input.reason ?? '').trim().length < MIN_REASON_LENGTH) return 'REASON_REQUIRED';
   if (input.to !== 'ACTIVE') return 'ALLOWED';
   if (!input.hasPaidUntil) return 'PAYMENT_REQUIRED';
   if (input.from === 'CANCELLED' && !input.paidSinceCancellation) return 'PAYMENT_REQUIRED';
