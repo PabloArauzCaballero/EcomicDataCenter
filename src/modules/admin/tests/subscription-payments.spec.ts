@@ -1,4 +1,8 @@
-import { BusinessRuleError, ConflictError } from '../../../common/errors/application.error';
+import {
+  BusinessRuleError,
+  ConflictError,
+  RequestValidationError,
+} from '../../../common/errors/application.error';
 import { SubscriberPaymentRepository } from '../subscriber-payment.repository';
 import type { AccountRow } from '../subscription-account-row';
 import { LIST_PRICES_BOB } from '../subscription-prices';
@@ -130,7 +134,7 @@ describe('recording a payment', () => {
       const { writer } = ledgerWriter({ ...ACCOUNT, status });
       const result = await new SubscriberPaymentRepository(writer).recordPayment(
         ID,
-        payment({ reference: `QR-${status}` }),
+        payment({ reference: `QR-90${status.length}1` }),
         'op',
         NOW,
       );
@@ -231,6 +235,28 @@ describe('the amount of a payment against the list price', () => {
         });
         expect(on(off.calls, 'INSERT INTO')).toHaveLength(0);
       }
+    }
+  });
+
+  it('refuses a look-alike or low-entropy reference with a 400 and writes nothing', async () => {
+    for (const [reference, code] of [
+      ['аb1234', 'REFERENCE_INVALID'],
+      ['000000', 'PAYMENT_REFERENCE_LOW_ENTROPY'],
+      ['efectivo', 'PAYMENT_REFERENCE_NO_DIGIT'],
+      ['QR-1', 'PAYMENT_REFERENCE_TOO_SHORT'],
+    ] as const) {
+      const { writer, calls } = ledgerWriter(LAPSED);
+      const error = await failure(
+        new SubscriberPaymentRepository(writer).recordPayment(
+          ID,
+          payment({ reference }),
+          'op',
+          NOW,
+        ),
+      );
+      expect(error).toBeInstanceOf(RequestValidationError);
+      expect(error).toMatchObject({ statusCode: 400, details: { reason: code } });
+      expect(on(calls, 'INSERT INTO')).toHaveLength(0);
     }
   });
 });

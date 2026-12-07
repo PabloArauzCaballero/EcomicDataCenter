@@ -11,6 +11,7 @@ import {
   planCoverage,
   referenceError,
   referenceKey,
+  referenceProblem,
   sameAmount,
 } from '../subscription-billing';
 
@@ -150,12 +151,51 @@ describe('the payment reference', () => {
     expect(referenceKey('A.B/1_2#34')).toBe('ab1234');
   });
 
-  it('is not evaded by zero-width, full-width or look-alike characters', () => {
+  it('collapses zero-width and full-width spellings of one ASCII reference into one key', () => {
     expect(referenceKey('ab\u200b12\u200d34')).toBe('ab1234');
-    expect(referenceKey('ＡＢ１２３４')).toBe('ab1234');
+    expect(referenceKey('\uff21\uff22\uff11\uff12\uff13\uff14')).toBe('ab1234');
     expect(referenceKey('ab12\ufeff34')).toBe('ab1234');
-    // A Cyrillic «а» is not a Latin «a»: it is dropped, never kept as a different key.
-    expect(referenceKey('аb1234')).toBe('b1234');
+    expect(referenceError('ab\u200b12\u200d34')).toBeNull();
+    expect(referenceError('\uff21\uff22\uff11\uff12\uff13\uff14')).toBeNull();
+  });
+
+  it('refuses a look-alike letter or digit instead of letting the key drop it', () => {
+    // The key alone does NOT resist: a Cyrillic a is dropped, so it compares as 'b1234'.
+    // That is why such a reference is refused (400) and never compared.
+    expect(referenceKey('\u0430b1234')).toBe('b1234');
+    for (const lookAlike of [
+      '\u0430b1234', // Cyrillic a
+      'ab12\u04173', // Cyrillic Ze
+      'ab1234\u00e9', // accented Latin e
+      '\uff41b1234\u03bf', // full-width a (fine) and a Greek omicron
+      'ab12\u0663456', // Arabic-Indic digit three
+      'ab12\u0301345', // a combining mark
+    ]) {
+      expect(referenceProblem(lookAlike)?.code).toBe('REFERENCE_INVALID');
+      expect(referenceError(lookAlike)).toMatch(/may only hold the letters a-z/u);
+    }
+  });
+
+  it('refuses symbols and controls instead of letting the key drop them', () => {
+    for (const odd of [
+      'ab1234\u20ac', // euro sign
+      'ab1234\u{1f600}', // emoji
+      'ab1234\u0007', // bell
+      'ab12\t34', // a tab is a control, not a separator
+      'ab12\u2060\u00a034', // word joiner, no-break space
+      'ab1234;', // semicolon
+      'ab1234\u2044', // fraction slash
+    ]) {
+      expect(referenceProblem(odd)?.code).toBe('REFERENCE_INVALID');
+    }
+  });
+
+  it('gives one key to the spellings that differ only by an allowed separator', () => {
+    const keys = ['ABC-123', 'abc 123', 'abc.123', 'abc/123', 'abc_123', 'abc#123', 'ABC\u200b123'];
+    for (const spelling of keys) {
+      expect(referenceError(spelling)).toBeNull();
+      expect(referenceKey(spelling)).toBe('abc123');
+    }
   });
 
   it('needs six letters or digits once normalised', () => {
@@ -163,7 +203,18 @@ describe('the payment reference', () => {
     expect(referenceError('QR-1')).toMatch(/at least 6/u);
     expect(referenceError('- - - - - - - - -')).toMatch(/at least 6/u);
     expect(referenceError('\u200b\u200b\u200b\u200b\u200b\u200b\u200b')).toMatch(/at least 6/u);
-    expect(referenceError('efectivo')).toBeNull();
+    expect(referenceProblem('QR-1')?.code).toBe('PAYMENT_REFERENCE_TOO_SHORT');
+    expect(referenceProblem('')?.code).toBe('PAYMENT_REFERENCE_TOO_SHORT');
+    expect(referenceProblem('. - /')?.code).toBe('PAYMENT_REFERENCE_TOO_SHORT');
+  });
+
+  it('refuses a reference with too little entropy to be an operation number', () => {
+    expect(referenceProblem('000000')?.code).toBe('PAYMENT_REFERENCE_LOW_ENTROPY');
+    expect(referenceProblem('1212-1212')?.code).toBe('PAYMENT_REFERENCE_LOW_ENTROPY');
+    // A word is not a receipt, and it would be the one key every cash payment collides on.
+    expect(referenceProblem('efectivo')?.code).toBe('PAYMENT_REFERENCE_NO_DIGIT');
+    expect(referenceError('transferencia')).toMatch(/at least one digit/u);
+    expect(referenceError('QR-000123')).toBeNull();
   });
 });
 

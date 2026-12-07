@@ -9402,10 +9402,15 @@ components:
           type: string
           minLength: 1
           maxLength: 200
-          description: Yape operation number. Compared as NFKC lowercase letters and
-            digits only (spaces, hyphens and zero-width characters do not count) and
-            at least 6 of them; held by one payment that has not been reversed, across
-            all accounts.
+          description: 'Yape operation number. Compared as NFKC lowercase ASCII letters
+            and digits; only the separators space - . / _ # and the zero-width U+200B
+            to U+200D and U+FEFF are ignored. Any other character (Cyrillic, accented
+            or other look-alike, symbol, control, tab) is a 400 REFERENCE_INVALID
+            (the code leads the issue message), never dropped; it also needs at least
+            6 letters or digits, at least 3 different ones and at least one digit
+            (400 PAYMENT_REFERENCE_TOO_SHORT, PAYMENT_REFERENCE_LOW_ENTROPY or PAYMENT_REFERENCE_NO_DIGIT,
+            same lead). Held by one payment that has not been reversed, across all
+            accounts.'
         method:
           type: string
           enum:
@@ -9475,9 +9480,12 @@ components:
           minLength: 1
           maxLength: 64
           description: 'Yape operation number as the customer typed it: letters, digits,
-            spaces and . _ / # - only; 6 to 32 letters or digits once normalised (the
-            ledger''s own normalisation) and at least 3 different ones. No proof image
-            is accepted: the number is the proof.'
+            spaces and . _ / # - only, and the letters and digits must be ASCII (a
+            Cyrillic, accented or other look-alike is a 400, never dropped from the
+            key; the same REFERENCE_INVALID rule as a payment''s reference); 6 to
+            32 letters or digits once normalised (the ledger''s own normalisation
+            and rules: reference_key), at least 3 different ones and at least one
+            digit. No proof image is accepted: the number is the proof.'
         paidAt:
           type: string
           format: date-time

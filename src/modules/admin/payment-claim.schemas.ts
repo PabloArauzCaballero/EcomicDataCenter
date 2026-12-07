@@ -9,7 +9,7 @@ import {
   operationNumberError,
   paidAtError,
 } from './payment-claim-rules';
-import { referenceError } from './subscription-reference';
+import { referenceIssueMessage } from './subscription-reference';
 import { BILLING_PERIODS, PAYMENT_METHODS, PLAN_CODES } from './subscription.schemas';
 
 /** The order code as stored: `DB-XXXX-XXXX`, whatever case, spaces or hyphens it arrived with. */
@@ -138,8 +138,9 @@ export const claimVerificationSchema = z
       .trim()
       .min(1)
       .max(200)
-      .refine((value) => referenceError(value) === null, {
-        message: 'The reference needs at least 6 letters or digits',
+      .superRefine((value, context) => {
+        const reason = referenceIssueMessage(value);
+        if (reason !== null) context.addIssue({ code: 'custom', message: reason });
       })
       .optional(),
     amountBob: money.optional(),

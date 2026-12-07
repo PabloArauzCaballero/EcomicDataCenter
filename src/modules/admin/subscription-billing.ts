@@ -2,7 +2,14 @@ import { endOfLaPazDay } from './subscription-account-row';
 import type { AccountStatus, BillingPeriod } from './subscription.schemas';
 
 export { LIST_PRICES_BOB, listPriceBob } from './subscription-prices';
-export { MIN_REFERENCE_KEY_LENGTH, referenceError, referenceKey } from './subscription-reference';
+export {
+  MIN_DISTINCT_REFERENCE_CHARACTERS,
+  MIN_REFERENCE_KEY_LENGTH,
+  referenceError,
+  referenceIssueMessage,
+  referenceKey,
+  referenceProblem,
+} from './subscription-reference';
 
 /**
  * Months of access one payment buys. The annual price is ten months' worth
