@@ -729,9 +729,12 @@ describeIntegration('payment claims', () => {
       ).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
       await link(SECOND, null);
 
-      // Only while it waits: once rejected, the inquiry link no longer shows it.
+      // Rejecting does not name an account. The ACCOUNT door only serves an OPEN claim, so the
+      // inheriting account stops seeing it; the ORDER door (the inquiry) has no status filter and
+      // still does.
       await services.resolution.reject(idOf(loose), rejection(), 'operator');
       expect(await seenBy({ subscriberAccountId: FIRST })).toBeNull();
+      expect(idOf((await seenBy({ serviceInquiryId: inquiry }))!)).toBe(idOf(loose));
     });
 
     it('does not tell a stranger anything about an open claim when it tries to file over it', async () => {
