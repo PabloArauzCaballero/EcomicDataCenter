@@ -132,7 +132,10 @@ describe('the site claim routes', () => {
     expect((await controller.status(query, 'r')).data).toEqual({
       claim: toSiteClaim(claimRow()),
     });
-    expect(latestForOrder).toHaveBeenCalledWith('DB-7K2M-9QXA', ACCOUNT_ID);
+    expect(latestForOrder).toHaveBeenCalledWith('DB-7K2M-9QXA', {
+      subscriberAccountId: ACCOUNT_ID,
+      serviceInquiryId: undefined,
+    });
     expect((await controller.status({ orderCode: 'DB-7K2M-9QXA' }, 'r')).data).toEqual({
       claim: null,
     });

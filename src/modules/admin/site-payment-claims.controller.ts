@@ -57,13 +57,16 @@ export class SitePaymentClaimsController {
   @Roles(ACTOR_ROLES.SITE_SUBSCRIPTIONS)
   @ApiOperation({
     operationId: 'getPaymentClaimStatus',
-    summary: 'State of the latest claim of an order, or null when it has none',
+    summary: 'State of the caller’s own claim of an order, or null',
   })
   async status(
     @Query(new ZodValidationPipe(claimStatusQuerySchema)) query: ClaimStatusQuery,
     @RequestId() requestId: string,
   ): Promise<AdminEnvelope<unknown>> {
-    const row = await this.reads.latestForOrder(query.orderCode, query.subscriberAccountId);
+    const row = await this.reads.latestForOrder(query.orderCode, {
+      subscriberAccountId: query.subscriberAccountId,
+      serviceInquiryId: query.serviceInquiryId,
+    });
     return answer(this.identity, { claim: row ? toSiteClaim(row) : null }, requestId);
   }
 }

@@ -94,7 +94,13 @@ describe('filing a payment claim', () => {
   describe('one open claim per order', () => {
     it('answers 409 CLAIM_ALREADY_OPEN, saying whether it is the same number, and inserts nothing', async () => {
       const { writer, calls } = filingWriter({
-        open: { id: CLAIM_ID, key: '12345678', claimed_at: CLAIMED_AT, account_id: ACCOUNT_ID },
+        open: {
+          id: CLAIM_ID,
+          key: '12345678',
+          claimed_at: CLAIMED_AT,
+          account_id: ACCOUNT_ID,
+          inquiry_id: null,
+        },
       });
       const error = await failure(repositoryOver(writer).create(input()));
       expect(error).toBeInstanceOf(ConflictError);
@@ -110,7 +116,13 @@ describe('filing a payment claim', () => {
       expect(on(calls, 'INSERT INTO operations.subscriber_payment_claim')).toHaveLength(0);
 
       const other = filingWriter({
-        open: { id: CLAIM_ID, key: '99999999', claimed_at: CLAIMED_AT, account_id: ACCOUNT_ID },
+        open: {
+          id: CLAIM_ID,
+          key: '99999999',
+          claimed_at: CLAIMED_AT,
+          account_id: ACCOUNT_ID,
+          inquiry_id: null,
+        },
       });
       await expect(repositoryOver(other.writer).create(input())).rejects.toMatchObject({
         details: { sameOperationNumber: false },
@@ -119,7 +131,13 @@ describe('filing a payment claim', () => {
 
     it('tells nothing about the open claim of another customer: a bare 409', async () => {
       const { writer } = filingWriter({
-        open: { id: CLAIM_ID, key: '12345678', claimed_at: CLAIMED_AT, account_id: null },
+        open: {
+          id: CLAIM_ID,
+          key: '12345678',
+          claimed_at: CLAIMED_AT,
+          account_id: null,
+          inquiry_id: null,
+        },
       });
       const error = await failure(repositoryOver(writer).create(input()));
       expect(error).toMatchObject({ statusCode: 409, details: { reason: 'CLAIM_ALREADY_OPEN' } });
@@ -130,10 +148,56 @@ describe('filing a payment claim', () => {
           key: '12345678',
           claimed_at: CLAIMED_AT,
           account_id: '71000000-0000-4000-8000-0000000000bb',
+          inquiry_id: null,
         },
       });
       const second = await failure(repositoryOver(other.writer).create(input()));
       expect((second as { details: object }).details).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
+    });
+
+    it('gives the details only to the proven owner: the same account, or the same inquiry without one', async () => {
+      const INQUIRY = '71000000-0000-4000-8000-0000000000aa';
+      const open = (accountId: string | null, inquiryId: string | null) =>
+        filingWriter({
+          open: {
+            id: CLAIM_ID,
+            key: '12345678',
+            claimed_at: CLAIMED_AT,
+            account_id: accountId,
+            inquiry_id: inquiryId,
+          },
+        });
+      const without = { subscriberAccountId: null, origin: '203.0.113.0/24' };
+      const bare = { reason: 'CLAIM_ALREADY_OPEN' };
+      const detailsOf = async (
+        writer: ReturnType<typeof open>['writer'],
+        claim: Record<string, unknown>,
+      ) =>
+        ((await failure(repositoryOver(writer).create(input(claim)))) as { details: object })
+          .details;
+
+      // Owner by account: full details.
+      expect(await detailsOf(open(ACCOUNT_ID, null).writer, {})).toMatchObject({
+        claimId: CLAIM_ID,
+        sameOperationNumber: true,
+      });
+      // Owner by inquiry, both without an account: full details.
+      expect(
+        await detailsOf(open(null, INQUIRY).writer, { ...without, serviceInquiryId: INQUIRY }),
+      ).toMatchObject({ claimId: CLAIM_ID });
+      // Another inquiry, no inquiry, or an open claim without proof of its own: the bare 409.
+      const OTHER = '71000000-0000-4000-8000-0000000000bb';
+      expect(
+        await detailsOf(open(null, INQUIRY).writer, { ...without, serviceInquiryId: OTHER }),
+      ).toEqual(bare);
+      expect(
+        await detailsOf(open(null, null).writer, { ...without, serviceInquiryId: INQUIRY }),
+      ).toEqual(bare);
+      // A caller with an account over a claim without one, and the reverse.
+      expect(await detailsOf(open(null, INQUIRY).writer, {})).toEqual(bare);
+      expect(
+        await detailsOf(open(ACCOUNT_ID, null).writer, { ...without, serviceInquiryId: INQUIRY }),
+      ).toEqual(bare);
     });
 
     it('answers the loser of a race as the winner’s duplicate', async () => {
