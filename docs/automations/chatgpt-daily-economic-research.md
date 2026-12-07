@@ -264,6 +264,13 @@ antiguos ni fabriques actividad para alcanzar una cuota.
 | 4 | POST | `/api/v1/intelligence/agent-runs/{id}/completion` | `INGESTION_AGENT` |
 | 5 | GET | `/api/v1/intelligence/agent-runs/{id}` | Verificación opcional |
 
+Alcance de la clave del colector: con el núcleo en `AUTH_MODE=jwks`, `ECONOMIC_COLLECTOR_KEY`
+(`AGENT_INGESTION_KEY` en el núcleo) solo sirve en las cuatro llamadas de escritura de los pasos 1 a
+4 (más `/ready`, que es público). Las demás rutas de esta tabla y de este párrafo —`GET
+/api/v1/intelligence/agent-runs/{id}` (paso 5, opcional) y `POST /api/v1/intelligence/daily-analysis`—
+exigen un JWT del tablero y responden 401 con la clave del colector; con `AUTH_MODE=agent_key` sí la
+aceptan. Si usas esas dos rutas bajo `jwks`, trátalas como no disponibles y no reintentes.
+
 Alternativa de un solo paso: existe `POST /api/v1/intelligence/daily-analysis` (rol
 `INGESTION_AGENT`) que abre la ejecución, envía las afirmaciones del día y la cierra en una sola
 llamada, con cuerpo `{ agent, submission, completion }` (los mismos contratos de los pasos 2, 3 y 4).

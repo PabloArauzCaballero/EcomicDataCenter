@@ -60,9 +60,61 @@ rutas de ingesta marcadas con `@AcceptsCollectorKey()`:
 y concede la identidad mínima `hosted-collector` con el rol `INGESTION_AGENT`. En cuentas, pagos,
 revisión y gobierno no existe esa marca (lo comprueba `collector-key-routes.spec.ts`). Para el
 despliegue: poner `AGENT_INGESTION_KEY` en Coolify con el mismo valor que el secreto
-`ECONOMIC_COLLECTOR_KEY` del repositorio; sin ella el colector recibe 401. Detalle y alternativas
-descartadas: ADR 0016, addendum.
+`ECONOMIC_COLLECTOR_KEY` del repositorio; sin ella el colector recibe 401. Bajo `jwks` la clave no
+sirve en ninguna otra ruta (ni `GET agent-runs/{id}` ni `POST daily-analysis`). El esquema rechaza
+como clave cualquier valor que contenga `change-me` o `changeme` (sin distinguir mayúsculas) y los
+valores triviales con menos de 8 caracteres distintos: un `.env` antiguo o una variable de la UI que
+conserve el marcador de posición viejo (`change-me-with-openssl-rand-base64-48`, 37 caracteres) ya no
+arranca. Genérala con `openssl rand -base64 48`. Detalle y alternativas descartadas: ADR 0016,
+addendum.
 
 ## 5. Contrato de cuentas (invitar miembro, `purpose`, mes de La Paz, scrypt)
 
 Está en `subscriber-account-contract.md` y se despliega por separado, sin cambiar `AUTH_MODE`.
+
+## 6. Variables obligatorias del servidor HTTP y síntoma exacto si faltan
+
+Con `AUTH_MODE=jwks` (el valor por defecto) el proceso HTTP exige las tres a la vez; una variable
+en blanco cuenta como ausente:
+
+| Variable | Valor |
+|---|---|
+| `AUTH_JWKS_URI` | `<origen del tablero>/api/admin/jwks` (`https://` en producción, salvo loopback) |
+| `AUTH_ISSUER` | `observatorio-dashboard` |
+| `AUTH_AUDIENCE` | `observatorio-economico-core` |
+
+Síntoma si falta alguna: **el proceso sale con código 1 sin escribir ningún log estructurado**. La
+validación corre al importar `telemetry.bootstrap.ts` (el primer import de `main.ts`), antes de que
+exista el logger de Pino, así que lo único que queda es un `ZodError` crudo en stderr
+(`AUTH_JWKS_URI is required`, etc.). En Coolify se ve como contenedor que reinicia o `unhealthy` y
+con un registro casi vacío: revisa el stderr del contenedor `api`, no el log de la aplicación.
+`migrate`, las siembras y `refresh-*` no lo sufren (§3). También aborta el arranque:
+`ALLOW_INSECURE_AUTH_FOR_LOCAL` con cualquier valor distinto de `true`/`false` (incluida la cadena
+vacía), `AUTH_MODE=disabled` en producción o sin el permiso local, y un `AGENT_INGESTION_KEY` corto,
+repetitivo o que contenga `change-me`.
+
+## 7. Condiciones para levantar el HOLD
+
+Del código (hechas en este PR): quality:security y quality:operations pasan (la regla de producción
+ahora vive en `http-auth-rules.ts` y el gate lee todo `src/config`); el CI solo conserva los rojos
+heredados; el stack Docker local declara `AUTH_MODE=jwks` y el CI captura el log del `api`; el
+esquema rechaza `change-me`; `docker-compose.coolify.yml` conserva `ALLOW_INSECURE_AUTH_FOR_LOCAL:
+'false'` en sus tres servicios y `APP_HOST: 0.0.0.0` (lo comprueba `quality:operations`).
+
+Del usuario, en orden (no las puede dar por hechas un plan):
+
+- [ ] 3. Par RSA y `ADMIN_JWT_PRIVATE_KEY` (la misma en el sitio y en el portal) en el tablero de dev
+  y de test; verificar que `<tablero>/api/admin/jwks` responde 200; `CORE_API_URL` apunta al núcleo;
+  si `ADMIN_JWT_ISSUER`/`ADMIN_JWT_AUDIENCE` están definidos, valen `observatorio-dashboard` /
+  `observatorio-economico-core`.
+- [ ] 4. En el núcleo de CADA Coolify (pablo-h310 y Contabo): `AUTH_ISSUER`, `AUTH_AUDIENCE`,
+  `AUTH_JWKS_URI=<tablero>/api/admin/jwks` (https y alcanzable desde el contenedor del núcleo); borrar
+  cualquier `AUTH_MODE=disabled` explícito.
+- [ ] 5. Solo en pablo-h310: `AGENT_INGESTION_KEY` igual a `ECONOMIC_COLLECTOR_KEY` (32+ caracteres,
+  no un marcador de posición). Contabo no recibe colector.
+- [ ] 6. Tras desplegar: `docker inspect` muestra `ALLOW_INSECURE_AUTH_FOR_LOCAL='false'` y el
+  contenedor `healthy`; `/ready` responde 200; un POST firmado con un token del tablero a una ruta de
+  cuentas no da 401; disparar el colector (`workflow_dispatch`): las cuatro llamadas dan 200; una ruta
+  fuera de las cuatro con la clave del colector da 401/403.
+- [ ] 7. Decidir si el PR #160 se fusiona primero. Nota: un push a `dev` despliega solo en
+  pablo-h310 y un push a `test` solo en Contabo.
