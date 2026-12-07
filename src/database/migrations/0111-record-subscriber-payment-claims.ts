@@ -32,9 +32,11 @@ import type { MigrationContext } from '../migration.types';
  *   trigger refuses any change to a resolved claim). The columns that say how it
  *   was resolved (`resolved_at`, `resolved_by`, `subscriber_payment_id` or
  *   `rejection_reason`) are tied to the status by a CHECK.
- * - `origin_key`: the network prefix the site passes, only to bound the claims
- *   that have no account (their own bucket, see `CLAIM_LIMITS`). It is not an
- *   identity and is never shown back to the site.
+ * - `origin_key`: the canonical network prefix (IPv4 /24, IPv6 /64) the site's
+ *   server computes from the client address it trusts, to bound the claims that
+ *   have no account (their own bucket, see `CLAIM_LIMITS`). A claim has an
+ *   account or an origin (a CHECK): without either it would fall in no bucket,
+ *   because a NULL equals nothing. It is not an identity and is never shown back.
  * - `duplicate_of_payment_id` / `duplicate_of_claim_id`: set when the claim is
  *   filed if its operation key was already held by a payment that stands or by
  *   another OPEN or VERIFIED claim. The claim is accepted all the same so the
@@ -98,6 +100,8 @@ CREATE TABLE operations.subscriber_payment_claim (
     CHECK (char_length(operation_key) BETWEEN 6 AND 32 AND operation_key ~ '^[a-z0-9]+$'),
   CONSTRAINT ck_subscriber_payment_claim_origin_key
     CHECK (origin_key IS NULL OR char_length(origin_key) BETWEEN 1 AND 64),
+  CONSTRAINT ck_subscriber_payment_claim_bucket
+    CHECK (subscriber_account_id IS NOT NULL OR origin_key IS NOT NULL),
   CONSTRAINT ck_subscriber_payment_claim_status
     CHECK (status IN ('OPEN', 'VERIFIED', 'REJECTED')),
   CONSTRAINT ck_subscriber_payment_claim_resolution CHECK (

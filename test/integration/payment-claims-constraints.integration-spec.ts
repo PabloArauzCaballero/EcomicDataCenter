@@ -63,8 +63,9 @@ describeIntegration('the rules of the payment claims, enforced by the table', ()
       const insert = (set: string) =>
         migrator.query(
           `INSERT INTO operations.subscriber_payment_claim
-             (order_code, plan_code, billing_period, list_price_bob, operation_number, operation_key)
-           VALUES (${set})`,
+             (order_code, plan_code, billing_period, list_price_bob, operation_number, operation_key,
+              origin_key)
+           VALUES (${set}, '203.0.113.0/24')`,
         );
       const valid = ["'DB-7K2M-9QXA'", "'analista'", "'MONTHLY'", '150', "'1234 5678'", "'12345678'"];
       const withValue = (index: number, value: string) =>

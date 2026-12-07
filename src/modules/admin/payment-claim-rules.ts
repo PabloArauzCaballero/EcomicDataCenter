@@ -167,10 +167,59 @@ export function claimIsAnchored(anchor: {
   return anchor.subscriberAccountId !== null || anchor.serviceInquiryId !== null;
 }
 
-/** An origin as it is stored: lowercase, trimmed, bounded; null when the site passes none. */
+/**
+ * A claim without an account is counted in the bucket of its origin, so it must
+ * carry one: with no origin it would fall in no bucket (a NULL compares equal to
+ * nothing) and escape the limit. Anchored claims of an account need none.
+ */
+export function claimHasBucket(claim: {
+  readonly subscriberAccountId: string | null;
+  readonly origin: string | null;
+}): boolean {
+  return claim.subscriberAccountId !== null || claim.origin !== null;
+}
+
+const IPV4_PREFIX = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.0\/24$/u;
+const HEXTET = /^[0-9a-f]{1,4}$/u;
+
+/** The first four groups of an IPv6 address written as a prefix, or null when it is not a /64. */
+function ipv6Prefix(text: string): string | null {
+  const match = /^([0-9a-f:]+)\/64$/u.exec(text);
+  if (!match || !match[1] || match[1].includes(':::')) return null;
+  const sides = match[1].split('::');
+  if (sides.length > 2) return null;
+  const head = sides[0] ? sides[0].split(':') : [];
+  const tail = sides.length === 2 && sides[1] ? sides[1].split(':') : [];
+  const missing = 8 - head.length - tail.length;
+  if (sides.length === 2 ? missing < 1 : missing !== 0) return null;
+  const groups = [...head, ...Array<string>(sides.length === 2 ? missing : 0).fill('0'), ...tail];
+  if (groups.length !== 8 || !groups.every((group) => HEXTET.test(group))) return null;
+  const numbers = groups.map((group) => parseInt(group, 16));
+  if (numbers.slice(4).some((value) => value !== 0)) return null;
+  return `${numbers
+    .slice(0, 4)
+    .map((value) => value.toString(16))
+    .join(':')}::/64`;
+}
+
+/**
+ * An origin as it is stored: the canonical network prefix of the caller, an IPv4
+ * /24 (`203.0.113.0/24`) or an IPv6 /64 (`2001:db8:0:1::/64`, groups without
+ * leading zeros). Null for anything else, an empty text included.
+ *
+ * The origin is computed by the site's server from the client address it trusts
+ * and sent over its authenticated role; the core never derives it and must not
+ * be given a value from a free field of the browser.
+ */
 export function normalizeOrigin(origin: string | null): string | null {
   const text = (origin ?? '').normalize('NFKC').trim().toLowerCase();
-  return text.length === 0 ? null : text.slice(0, 64);
+  const v4 = IPV4_PREFIX.exec(text);
+  if (v4) {
+    const octets = [v4[1], v4[2], v4[3]].map(Number);
+    if (octets.some((octet) => octet > 255)) return null;
+    return `${octets.join('.')}.0/24`;
+  }
+  return ipv6Prefix(text);
 }
 
 /** Which limit a new claim would exceed, or null. `hasAccount` picks the bucket. */

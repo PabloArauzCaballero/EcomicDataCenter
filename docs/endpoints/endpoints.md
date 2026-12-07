@@ -169,7 +169,7 @@ Todas las respuestas llevan el sobre habitual (`data`, `meta`). Los errores son 
 | `amountBob` | número, opcional | Si el sitio lo manda debe ser el precio de lista del plan y periodo (`422 CLAIM_AMOUNT_MISMATCH`, `details.listPriceBob`). El núcleo guarda siempre **su** precio de lista (`LIST_PRICES_BOB`), nunca el del navegador. |
 | `subscriberAccountId` | uuid, opcional/null | La cuenta, si el cliente tiene sesión. `404` si no existe. |
 | `serviceInquiryId` | uuid, opcional/null | La consulta (pedido) del núcleo a la que pertenece el código, para un pedido que existe antes que su cuenta. `404` si no existe. |
-| `origin` | string, opcional/null | Prefijo de red de quien llama (p. ej. `203.0.113.0/24`), que pasa el sitio. Solo acota los reclamos **sin cuenta**; se guarda en minúsculas, máx. 64 caracteres, y no se devuelve. |
+| `origin` | string, **obligatorio si no hay cuenta** | Prefijo de red canónico de quien llama: IPv4 `/24` (`203.0.113.0/24`) o IPv6 `/64` (`2001:db8:0:1::/64`, grupos sin ceros a la izquierda). **Lo calcula el servidor del tablero** a partir de la dirección de cliente que ya considera confiable (el prefijo de `ip-limit.ts`) y lo manda por su rol de sitio autenticado; el núcleo nunca lo deriva ni debe recibirlo de un campo libre del navegador. Otra forma es `400` (`details.issues[].path = ["origin"]`); sin cuenta y sin origen también. Acota los reclamos sin cuenta; no se devuelve. |
 
 **Anclaje obligatorio:** hace falta al menos uno de `subscriberAccountId` o `serviceInquiryId` (`400`, `details.issues[0].path = ["subscriberAccountId"]`). El núcleo no puede buscar el código `DB-` (es una función del sitio sobre el id del pedido), así que el reclamo se ancla a una fila que el núcleo sí tiene y que un bot no adivina (uuid). Un reclamo con un id inexistente es `404` y no toca la cola.
 
@@ -194,10 +194,10 @@ Errores:
 | Todo reclamo: mismos pedido | 5 reclamos del mismo código en 24 h, rechazados incluidos | `ORDER_DAILY_LIMIT` |
 | Reclamo **con cuenta** | 3 abiertos por cuenta. **Sin tope global**: nada de lo que hagan otros lo bloquea | `ACCOUNT_OPEN_LIMIT` |
 | Reclamo **sin cuenta** (solo consulta) | 3 abiertos por consulta | `INQUIRY_OPEN_LIMIT` |
-| | 10 abiertos por `origin` (si el sitio lo pasa) | `ORIGIN_OPEN_LIMIT` |
+| | 10 abiertos por `origin` | `ORIGIN_OPEN_LIMIT` |
 | | 100 abiertos en total: tope propio de este cubo | `NO_ACCOUNT_BUCKET_FULL` |
 
-Un reclamo anónimo no existe (hace falta cuenta o consulta del núcleo), así que llenar el cubo sin cuenta exige ids reales y nunca impide que un cliente con cuenta reclame. Límites conocidos: el `origin` lo declara el sitio (si el sitio no lo pasa o se compromete, solo quedan los topes por consulta y total del cubo); los topes cuentan filas, no personas; el núcleo no verifica que el código `DB-` corresponda a la consulta (solo la forma).
+Un reclamo anónimo no existe (hace falta cuenta o consulta del núcleo), así que llenar el cubo sin cuenta exige ids reales y nunca impide que un cliente con cuenta reclame. Un reclamo sin cuenta **debe** traer `origin` (si no, caería en ningún cubo, porque `NULL` no es igual a nada y el tope no se aplicaría): lo exigen el esquema (`400`) y un `CHECK` de la tabla (`ck_subscriber_payment_claim_bucket`). **Ráfagas:** antes de contar, cada filing toma un `pg_advisory_xact_lock` por cada cubo que cuenta (pedido, cuenta, o consulta + origen + cubo sin cuenta), en orden alfabético de la clave para no interbloquearse, así que 20 reclamos simultáneos de una cuenta dejan exactamente 3 abiertos y el resto recibe el `429`. Límites conocidos: el `origin` lo declara el servidor del sitio (si ese servidor se compromete, solo quedan los topes por consulta y total del cubo); los topes cuentan filas, no personas; el núcleo no verifica que el código `DB-` corresponda a la consulta (solo la forma).
 
 **Avisos al operador (contrato para el tablero):** el correo lo envía el tablero y no debe poder inundarse. Debe (1) mandar como máximo **un aviso individual por pedido** y un tope diario de avisos individuales por `origin` y en total (sugerido: 20 al día); (2) pasado el tope, mandar **un resumen agrupado** con el conteo de `newSince`: `GET /admin/subscriptions/claims?since=<instante del último aviso>` devuelve `data.newSince` (reclamos de cualquier estado creados después de `since`) y `data.counts.OPEN`; (3) guardar del lado del tablero el instante del último aviso. El núcleo expone el conteo; no envía correos.
 
@@ -242,7 +242,7 @@ Anular después el pago con `POST /accounts/{id}/payments/{paymentId}/void` no c
 
 ### Garantías en la base (migración 0111)
 
-- `origin_key` solo acota el cubo sin cuenta: no es identidad ni se devuelve.
+- `origin_key` solo acota el cubo sin cuenta; un reclamo tiene cuenta u origen (`CHECK`); no es identidad ni se devuelve.
 - Un solo reclamo `OPEN` por código de pedido: índice único parcial (`uq_subscriber_payment_claim_open_order`).
 - Un reclamo nace `OPEN`; uno resuelto no vuelve a cambiar (disparador, `constraint = ck_subscriber_payment_claim_final`); el estado y las columnas de resolución se atan con un `CHECK`; `VERIFIED` exige un pago `PAYMENT` de la misma cuenta del reclamo; un pago verifica a lo sumo un reclamo.
 - El escritor tiene `SELECT` e `INSERT`, y `UPDATE` solo de `status`, `rejection_reason`, `resolved_at`, `resolved_by`, `subscriber_payment_id`, `subscriber_account_id` y `operator_note`; no puede cambiar lo que dijo el cliente (código, plan, precio, número, fecha) ni `DELETE`.

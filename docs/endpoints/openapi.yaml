@@ -9446,11 +9446,12 @@ components:
             exists before its account.
         origin:
           type: string
-          maxLength: 200
+          maxLength: 64
           nullable: true
-          description: Network prefix of the caller (for example 203.0.113.0/24),
-            passed by the site; only bounds the claims that have no account. Stored
-            lowercase, at most 64 characters, never shown back.
+          description: 'Required when there is no account. Canonical network prefix
+            of the caller: IPv4 a.b.c.0/24 or IPv6 x:x:x:x::/64, computed by the site''s
+            server from the client address it trusts (never a browser field); anything
+            else is a 400. Bounds the claims without an account; never shown back.'
       additionalProperties: false
       required:
       - orderCode

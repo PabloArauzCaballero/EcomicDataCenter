@@ -12,6 +12,7 @@ const valid = {
   billingPeriod: 'MONTHLY',
   operationNumber: ' 1234 5678 ',
   serviceInquiryId: '71000000-0000-4000-8000-0000000000aa',
+  origin: '203.0.113.0/24',
 };
 
 describe('claim creation', () => {
@@ -25,7 +26,7 @@ describe('claim creation', () => {
       amountBob: null,
       subscriberAccountId: null,
       serviceInquiryId: '71000000-0000-4000-8000-0000000000aa',
-      origin: null,
+      origin: '203.0.113.0/24',
     });
   });
 
@@ -63,6 +64,26 @@ describe('claim creation', () => {
     expect(
       claimCreationSchema.safeParse({
         ...anonymous,
+        subscriberAccountId: '9a7c2f10-1b2c-4d3e-8f40-5a6b7c8d9e0f',
+      }).success,
+    ).toBe(true);
+  });
+
+  it('needs an origin when there is no account, and only a canonical prefix', () => {
+    const noOrigin = Object.fromEntries(
+      Object.entries(valid).filter(([name]) => name !== 'origin'),
+    );
+    expect(claimCreationSchema.safeParse(noOrigin).success).toBe(false);
+    expect(claimCreationSchema.safeParse({ ...noOrigin, origin: null }).success).toBe(false);
+    expect(claimCreationSchema.safeParse({ ...noOrigin, origin: '  ' }).success).toBe(false);
+    expect(claimCreationSchema.safeParse({ ...valid, origin: 'my-laptop' }).success).toBe(false);
+    expect(claimCreationSchema.safeParse({ ...valid, origin: '203.0.113.9/24' }).success).toBe(
+      false,
+    );
+    // With an account the origin is optional.
+    expect(
+      claimCreationSchema.safeParse({
+        ...noOrigin,
         subscriberAccountId: '9a7c2f10-1b2c-4d3e-8f40-5a6b7c8d9e0f',
       }).success,
     ).toBe(true);

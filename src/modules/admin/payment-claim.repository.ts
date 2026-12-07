@@ -68,6 +68,7 @@ export class PaymentClaimRepository {
     const key = operationKey(claim.operationNumber);
     const claimId = await this.writer.transaction(async (transaction) => {
       await this.assertReferencedRowsExist(transaction, claim);
+      await this.lockBuckets(transaction, claim);
       const open = await this.openClaimOf(transaction, claim.orderCode);
       if (open) throw this.alreadyOpen(open, key);
       await this.assertWithinLimits(transaction, claim);
@@ -166,6 +167,34 @@ export class PaymentClaimRepository {
     });
   }
 
+  /**
+   * Serialises the filings that share a limit. The counts of `assertWithinLimits`
+   * and the insert are separate statements, so two requests in a burst would read
+   * the same count and both pass; each bucket a claim counts against is locked
+   * for the rest of the transaction (`pg_advisory_xact_lock`) before counting,
+   * and the next filing counts after the first one committed. The keys are taken
+   * in sorted order, so two filings that share several buckets can never wait
+   * on each other in a cycle. A hash collision only serialises two unrelated
+   * buckets; it never merges them.
+   */
+  private async lockBuckets(transaction: Transaction, claim: ClaimCreation): Promise<void> {
+    const keys = [`claim:order:${claim.orderCode}`];
+    if (claim.subscriberAccountId !== null) {
+      keys.push(`claim:account:${claim.subscriberAccountId}`);
+    } else {
+      keys.push('claim:without-account');
+      if (claim.origin !== null) keys.push(`claim:origin:${claim.origin}`);
+      if (claim.serviceInquiryId !== null) keys.push(`claim:inquiry:${claim.serviceInquiryId}`);
+    }
+    for (const key of [...new Set(keys)].sort()) {
+      await this.writer.query('SELECT pg_advisory_xact_lock(hashtext(:key))', {
+        type: QueryTypes.SELECT,
+        transaction,
+        replacements: { key },
+      });
+    }
+  }
+
   private async assertWithinLimits(transaction: Transaction, claim: ClaimCreation): Promise<void> {
     const [counts] = await this.writer.query<{
       filed_for_order: number;
@@ -183,10 +212,10 @@ export class PaymentClaimRepository {
              AND subscriber_account_id = CAST(:accountId AS uuid)) AS open_for_account,
          (SELECT count(*)::int FROM operations.subscriber_payment_claim
            WHERE status = 'OPEN' AND subscriber_account_id IS NULL
-             AND service_inquiry_id = CAST(:inquiryId AS uuid)) AS open_for_inquiry,
+             AND service_inquiry_id IS NOT DISTINCT FROM CAST(:inquiryId AS uuid)) AS open_for_inquiry,
          (SELECT count(*)::int FROM operations.subscriber_payment_claim
            WHERE status = 'OPEN' AND subscriber_account_id IS NULL
-             AND origin_key = :origin) AS open_for_origin,
+             AND origin_key IS NOT DISTINCT FROM CAST(:origin AS text)) AS open_for_origin,
          (SELECT count(*)::int FROM operations.subscriber_payment_claim
            WHERE status = 'OPEN' AND subscriber_account_id IS NULL) AS open_without_account`,
       {
