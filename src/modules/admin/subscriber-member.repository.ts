@@ -142,7 +142,7 @@ export class SubscriberMemberRepository {
         // member insert, the spending of earlier tokens, the token insert), as
         // no-ops: the same verbs, the same count, nothing stored. They do not
         // cost the same as real writes; the controller holds every answer to a
-        // fixed floor so that the remainder cannot be told apart (see
+        // fixed floor so that the remainder is hard to tell apart (see
         // `subscriber-invite-timing.ts`).
         await this.rehearseInvitation(subscriberAccountId, input, token, transaction);
         return { outcome: 'EMAIL_IN_USE' } as const;

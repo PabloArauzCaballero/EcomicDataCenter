@@ -42,8 +42,12 @@ type MemberParams = { subscriberAccountId: string; memberId: string };
  * Inviting answers 202 with the same body whether or not the address already
  * belongs to a customer (SEG-07): `{ accepted, inviteToken, inviteExpiresAt }`.
  * The token is real when a member was created and a random decoy, never stored,
- * when the address is taken; the site mails it either way. Passwords, tokens
- * and e-mails are never logged.
+ * when the address is taken; the site mails it either way. This REDUCES address
+ * enumeration, it does not remove it: the HTTP answer is identical, but a
+ * signed-in owner can still infer the state from the member list and the seats
+ * (a created member shows up and takes a seat; a decoy does not). The residual
+ * risk is accepted and bounded by the per-account limit of ten invitations in
+ * 24 hours. Passwords, tokens and e-mails are never logged.
  */
 @ApiTags('Subscriptions')
 @ApiBearerAuth()
@@ -105,9 +109,10 @@ export class SiteSubscriberMembersController {
     // The two outcomes that depend on the address leave only after the same
     // floor, so their different database work cannot be timed.
     await holdUntilFloor(startedAt);
-    // CREATED and EMAIL_IN_USE answer alike. Saying that the address already
-    // belongs to a customer would let any signed-in owner test which e-mails
-    // are clients; when it does, `token` is a decoy that was never stored.
+    // CREATED and EMAIL_IN_USE answer alike over HTTP, so the response itself
+    // does not say whether the address is already a customer's; when it is,
+    // `token` is a decoy that was never stored. The member list still shows the
+    // difference to the owner (accepted residual risk, see the class comment).
     return answer(
       this.identity,
       {
