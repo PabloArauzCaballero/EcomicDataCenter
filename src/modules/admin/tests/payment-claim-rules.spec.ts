@@ -3,6 +3,7 @@ import {
   CLAIM_STATUSES,
   canTransition,
   claimAmountMatches,
+  claimHasBucket,
   claimIsAnchored,
   claimLimitReason,
   claimListPrice,
@@ -188,12 +189,41 @@ describe('anchor and origin', () => {
     expect(claimIsAnchored({ subscriberAccountId: null, serviceInquiryId: null })).toBe(false);
   });
 
-  it('normalises the origin and bounds it', () => {
+  it('accepts only the canonical prefix of a network: IPv4 /24 or IPv6 /64', () => {
     expect(normalizeOrigin(' 203.0.113.0/24 ')).toBe('203.0.113.0/24');
-    expect(normalizeOrigin('2001:DB8::/48')).toBe('2001:db8::/48');
-    expect(normalizeOrigin('')).toBeNull();
+    expect(normalizeOrigin('2001:DB8:0:1::/64')).toBe('2001:db8:0:1::/64');
+    expect(normalizeOrigin('2001:db8::/64')).toBe('2001:db8:0:0::/64');
+    expect(normalizeOrigin('2001:0db8:0000:0001:0:0:0:0/64')).toBe('2001:db8:0:1::/64');
+  });
+
+  it('refuses what is not a prefix, so a free browser field cannot become an origin', () => {
+    for (const text of [
+      '',
+      '  ',
+      'x',
+      'localhost',
+      '203.0.113.7/24',
+      '203.0.113.0/16',
+      '203.0.113.0',
+      '256.0.113.0/24',
+      '203.0.113/24',
+      '2001:db8:0:1:1::/64',
+      '2001:db8::1/64',
+      '2001:db8::/48',
+      '2001:::db8::/64',
+      '12345::/64',
+      '1.2.3.0/24; DROP TABLE x',
+    ]) {
+      expect(normalizeOrigin(text)).toBeNull();
+    }
     expect(normalizeOrigin(null)).toBeNull();
-    expect(normalizeOrigin('x'.repeat(100))).toHaveLength(64);
+  });
+
+  it('puts a claim without an account in no bucket unless it has an origin', () => {
+    const id = '9a7c2f10-1b2c-4d3e-8f40-5a6b7c8d9e0f';
+    expect(claimHasBucket({ subscriberAccountId: id, origin: null })).toBe(true);
+    expect(claimHasBucket({ subscriberAccountId: null, origin: '203.0.113.0/24' })).toBe(true);
+    expect(claimHasBucket({ subscriberAccountId: null, origin: null })).toBe(false);
   });
 });
 

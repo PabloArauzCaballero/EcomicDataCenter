@@ -668,7 +668,7 @@ schemas["PaymentClaimInput"] = obj({
     "amountBob": {"type": "number", "nullable": True, "description": "Optional. If sent it must be the list price of the plan and period (422 CLAIM_AMOUNT_MISMATCH otherwise); the core stores its own list price whatever is sent."},
     "subscriberAccountId": {**UUID, "nullable": True, "description": "The account of the customer when the site has one signed in. At least one of subscriberAccountId and serviceInquiryId is required (400 otherwise): the core cannot look up the site's order code, so the claim is anchored to a row it holds."},
     "serviceInquiryId": {**UUID, "nullable": True, "description": "The inquiry (order) the code belongs to, for an order that exists before its account."},
-    "origin": {"type": "string", "maxLength": 200, "nullable": True, "description": "Network prefix of the caller (for example 203.0.113.0/24), passed by the site; only bounds the claims that have no account. Stored lowercase, at most 64 characters, never shown back."},
+    "origin": {"type": "string", "maxLength": 64, "nullable": True, "description": "Required when there is no account. Canonical network prefix of the caller: IPv4 a.b.c.0/24 or IPv6 x:x:x:x::/64, computed by the site's server from the client address it trusts (never a browser field); anything else is a 400. Bounds the claims without an account; never shown back."},
 }, ("orderCode", "planCode", "billingPeriod", "operationNumber"))
 schemas["PaymentClaimVerificationInput"] = obj({
     "reference": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Defaults to the claim's operation number. Same rules as POST /accounts/{id}/payments (6 or more letters or digits once normalised; held by one payment that stands)."},

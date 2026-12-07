@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   CLAIM_STATUSES,
   MIN_REJECTION_REASON_LENGTH,
+  claimHasBucket,
   claimIsAnchored,
   normalizeOrderCode,
   normalizeOrigin,
@@ -71,17 +72,34 @@ export const claimCreationSchema = z
     amountBob: money.nullish().transform((value) => value ?? null),
     subscriberAccountId: nullishUuid,
     serviceInquiryId: nullishUuid,
-    /** The network prefix of the caller, which the site passes; bounds claims without an account. */
+    /**
+     * The canonical network prefix of the caller (IPv4 /24, IPv6 /64), computed by
+     * the site's server from the client address it trusts. Required when there is
+     * no account: it is what bounds those claims.
+     */
     origin: z
       .string()
-      .max(200)
+      .max(64)
       .nullish()
+      .superRefine((value, context) => {
+        const given = value !== undefined && value !== null && value.trim() !== '';
+        if (given && normalizeOrigin(value) === null) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Not a canonical network prefix (IPv4 a.b.c.0/24 or IPv6 x:x:x:x::/64)',
+          });
+        }
+      })
       .transform((value) => normalizeOrigin(value ?? null)),
   })
   .strict()
   .refine(claimIsAnchored, {
     path: ['subscriberAccountId'],
     message: 'A claim needs a subscriberAccountId or a serviceInquiryId the core holds',
+  })
+  .refine(claimHasBucket, {
+    path: ['origin'],
+    message: 'A claim without an account needs the origin (network prefix) the site computed',
   });
 
 export const claimStatusQuerySchema = z

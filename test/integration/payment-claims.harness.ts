@@ -19,6 +19,9 @@ export const ORDER_ONE = 'DB-7K2M-9QXA';
 export const ORDER_TWO = 'DB-4HJN-PRT2';
 export const ORDER_THREE = 'DB-6WZE-3FGC';
 export const ORDER_FOUR = 'DB-5BDK-8MSV';
+/** Canonical network prefixes, as the site's server computes them. */
+export const ORIGIN_A = '203.0.113.0/24';
+export const ORIGIN_B = '198.51.100.0/24';
 
 export function claimServices(writer: Sequelize) {
   const reads = new PaymentClaimReadRepository(writer);
@@ -115,13 +118,16 @@ export async function insertClaim(
     readonly planCode?: string;
     readonly operationKey?: string;
     readonly status?: string;
+    /** Defaults to a prefix when there is no account, because a claim needs an account or an origin. */
+    readonly origin?: string | null;
   } = {},
 ): Promise<string> {
   const [inserted] = await database.query<{ id: string }>(
     `INSERT INTO operations.subscriber_payment_claim
        (order_code, subscriber_account_id, plan_code, billing_period, list_price_bob,
-        operation_number, operation_key, status)
-     VALUES (:orderCode, :account, :planCode, 'MONTHLY', 150, 'raw number', :operationKey, :status)
+        operation_number, operation_key, status, origin_key)
+     VALUES (:orderCode, :account, :planCode, 'MONTHLY', 150, 'raw number', :operationKey, :status,
+             :origin)
      RETURNING subscriber_payment_claim_id::text AS id`,
     {
       type: QueryTypes.SELECT,
@@ -131,6 +137,12 @@ export async function insertClaim(
         planCode: row.planCode ?? 'analista',
         operationKey: row.operationKey ?? 'rawnumber1',
         status: row.status ?? 'OPEN',
+        origin:
+          row.origin !== undefined
+            ? row.origin
+            : (row.account ?? null) === null
+              ? '203.0.113.0/24'
+              : null,
       },
     },
   );

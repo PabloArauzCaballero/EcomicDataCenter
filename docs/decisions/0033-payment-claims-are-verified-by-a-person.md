@@ -40,7 +40,11 @@ activara el plan, bastaría tocar el botón para tener el servicio sin pagar.
    si no existe): no hay reclamos anónimos. Un reclamo con cuenta solo está limitado por su cuenta (3
    abiertos) y su pedido (5 en 24 h); **no hay tope global** que otros puedan llenar. Los reclamos sin cuenta
    van en su propio cubo: 3 abiertos por consulta, 10 por `origin` (prefijo de red que pasa el sitio) y 100
-   en total. Llenar ese cubo nunca bloquea a un cliente con cuenta. El límite de 5 al día por IP y por cuenta
+   en total. Llenar ese cubo nunca bloquea a un cliente con cuenta. El `origin` es el prefijo canónico (IPv4
+   /24, IPv6 /64) que calcula el **servidor** del tablero desde la dirección que ya trata como confiable, y
+   es obligatorio sin cuenta (esquema y `CHECK`): un `NULL` no es igual a nada y evadiría el tope. Los
+   filings que comparten un cubo se serializan con `pg_advisory_xact_lock` por cubo, tomados en orden de
+   clave, antes de contar (sin eso una ráfaga lee el mismo conteo y lo excede). El límite de 5 al día por IP y por cuenta
    lo aplica el tablero; estos son respaldo (`429 CLAIM_LIMIT_REACHED`, `details.limit`).
    El correo al operador no debe poder inundarse: el núcleo expone `newSince` y `counts.OPEN` para que el
    tablero mande un resumen agrupado pasado su tope diario de avisos individuales. Límites conocidos: el

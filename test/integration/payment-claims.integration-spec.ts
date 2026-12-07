@@ -4,6 +4,8 @@ import { describeIntegration } from './database.harness';
 import {
   ORDER_FOUR,
   ORDER_ONE,
+  ORIGIN_A,
+  ORIGIN_B,
   ORDER_THREE,
   ORDER_TWO,
   claimInput,
@@ -140,7 +142,11 @@ describeIntegration('payment claims', () => {
 
     it('files for an order whose account does not exist yet, anchored to its inquiry', async () => {
       const inquiry = await openInquiry(migrator, 'a');
-      const row = await file({ subscriberAccountId: null, serviceInquiryId: inquiry });
+      const row = await file({
+        subscriberAccountId: null,
+        serviceInquiryId: inquiry,
+        origin: ORIGIN_A,
+      });
       expect(row.service_inquiry_id).toBe(inquiry);
       expect(row.subscriber_account_id).toBeNull();
       expect(row.account_email).toBeNull();
@@ -209,7 +215,11 @@ describeIntegration('payment claims', () => {
     });
     it('refuses a claim anchored to an inquiry or an account the core does not hold, touching nothing', async () => {
       await expect(
-        file({ subscriberAccountId: null, serviceInquiryId: '71000000-0000-4000-8000-0000000000dd' }),
+        file({
+          subscriberAccountId: null,
+          serviceInquiryId: '71000000-0000-4000-8000-0000000000dd',
+          origin: ORIGIN_A,
+        }),
       ).rejects.toMatchObject({ statusCode: 404 });
       expect(() => claimInput({ subscriberAccountId: null })).toThrow();
       expect(await countClaimsWhere(migrator)).toBe(0);
@@ -224,6 +234,7 @@ describeIntegration('payment claims', () => {
           operationNumber: operationNumberNumber(index + 1),
           subscriberAccountId: null,
           serviceInquiryId: inquiry,
+          origin: ORIGIN_A,
         });
       }
       await expect(
@@ -232,6 +243,7 @@ describeIntegration('payment claims', () => {
           operationNumber: operationNumberNumber(4),
           subscriberAccountId: null,
           serviceInquiryId: inquiry,
+          origin: ORIGIN_A,
         }),
       ).rejects.toMatchObject({ statusCode: 429, details: { limit: 'INQUIRY_OPEN_LIMIT' } });
       // A customer with an account is unaffected.
@@ -250,7 +262,7 @@ describeIntegration('payment claims', () => {
           operationNumber: operationNumberNumber(index + 1),
           subscriberAccountId: null,
           serviceInquiryId: inquiry,
-          origin: '203.0.113.0/24',
+          origin: ORIGIN_A,
         });
       }
       const extra = await openInquiry(migrator, 'o-extra');
@@ -260,7 +272,7 @@ describeIntegration('payment claims', () => {
           operationNumber: operationNumberNumber(11),
           subscriberAccountId: null,
           serviceInquiryId: extra,
-          origin: '203.0.113.0/24',
+          origin: ORIGIN_A,
         }),
       ).rejects.toMatchObject({ statusCode: 429, details: { limit: 'ORIGIN_OPEN_LIMIT' } });
       const other = await file({
@@ -268,9 +280,107 @@ describeIntegration('payment claims', () => {
         operationNumber: operationNumberNumber(11),
         subscriberAccountId: null,
         serviceInquiryId: extra,
-        origin: '198.51.100.0/24',
+        origin: ORIGIN_B,
       });
       expect(other.status).toBe('OPEN');
+    });
+
+    it('counts claims of one origin together, and a claim with no origin never counts in an origin’s bucket', async () => {
+      // Claims of an account carry no origin (NULL); they must neither fill nor escape the bucket.
+      await file({ orderCode: orderCodeNumber(20), operationNumber: operationNumberNumber(40) });
+      await file({ orderCode: orderCodeNumber(21), operationNumber: operationNumberNumber(41) });
+      const [nulls] = await migrator.query<{ total: number }>(
+        `SELECT count(*)::int AS total FROM operations.subscriber_payment_claim
+          WHERE origin_key IS NOT DISTINCT FROM CAST(NULL AS text)`,
+        { type: QueryTypes.SELECT },
+      );
+      expect(nulls?.total).toBe(2);
+      for (let index = 0; index < 10; index += 1) {
+        const inquiry = await openInquiry(migrator, `n${index}`);
+        await file({
+          orderCode: orderCodeNumber(index),
+          operationNumber: operationNumberNumber(index + 1),
+          subscriberAccountId: null,
+          serviceInquiryId: inquiry,
+          origin: ORIGIN_A,
+        });
+      }
+      const extra = await openInquiry(migrator, 'n-extra');
+      await expect(
+        file({
+          orderCode: orderCodeNumber(10),
+          operationNumber: operationNumberNumber(11),
+          subscriberAccountId: null,
+          serviceInquiryId: extra,
+          origin: ORIGIN_A,
+        }),
+      ).rejects.toMatchObject({ details: { limit: 'ORIGIN_OPEN_LIMIT' } });
+      expect(await countClaimsWhere(migrator, `origin_key = '${ORIGIN_A}'`)).toBe(10);
+    });
+
+    it('refuses a claim without an account and without an origin, in the schema and in the table', async () => {
+      const inquiry = await openInquiry(migrator, 'x');
+      expect(() => claimInput({ subscriberAccountId: null, serviceInquiryId: inquiry })).toThrow();
+      expect(() =>
+        claimInput({ subscriberAccountId: null, serviceInquiryId: inquiry, origin: 'my-laptop' }),
+      ).toThrow();
+      await expect(
+        migrator.query(
+          `INSERT INTO operations.subscriber_payment_claim
+             (order_code, service_inquiry_id, plan_code, billing_period, list_price_bob,
+              operation_number, operation_key)
+           VALUES (:orderCode, :inquiry, 'analista', 'MONTHLY', 150, '1234 5678', '12345678')`,
+          { replacements: { orderCode: ORDER_ONE, inquiry } },
+        ),
+      ).rejects.toThrow(/ck_subscriber_payment_claim_bucket/u);
+    });
+
+    it('lets exactly the limit through when 20 claims of one account arrive at once, with no deadlock', async () => {
+      const burst = Array.from({ length: 20 }, (_, index) =>
+        file({
+          orderCode: orderCodeNumber(index),
+          operationNumber: operationNumberNumber(index + 1),
+        }),
+      );
+      const results = await Promise.allSettled(burst);
+      const opened = results.filter((result) => result.status === 'fulfilled');
+      expect(opened).toHaveLength(3);
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          expect(result.reason).toMatchObject({
+            statusCode: 429,
+            details: { reason: 'CLAIM_LIMIT_REACHED', limit: 'ACCOUNT_OPEN_LIMIT' },
+          });
+        }
+      }
+      expect(await countClaimsWhere(migrator, "status = 'OPEN'")).toBe(3);
+    });
+
+    it('lets exactly the limit through when 20 claims without an account of one origin arrive at once', async () => {
+      const inquiries = await Promise.all(
+        Array.from({ length: 20 }, (_, index) => openInquiry(migrator, `burst${index}`)),
+      );
+      const results = await Promise.allSettled(
+        inquiries.map((inquiry, index) =>
+          file({
+            orderCode: orderCodeNumber(index),
+            operationNumber: operationNumberNumber(index + 1),
+            subscriberAccountId: null,
+            serviceInquiryId: inquiry,
+            origin: ORIGIN_A,
+          }),
+        ),
+      );
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(10);
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          expect(result.reason).toMatchObject({
+            statusCode: 429,
+            details: { limit: 'ORIGIN_OPEN_LIMIT' },
+          });
+        }
+      }
+      expect(await countClaimsWhere(migrator, "status = 'OPEN'")).toBe(10);
     });
   });
 
@@ -419,7 +529,11 @@ describeIntegration('payment claims', () => {
 
     it('needs an account: a claim without one is a clear 422 until the operator names it', async () => {
       const inquiry = await openInquiry(migrator, 'b');
-      const claim = await file({ subscriberAccountId: null, serviceInquiryId: inquiry });
+      const claim = await file({
+        subscriberAccountId: null,
+        serviceInquiryId: inquiry,
+        origin: ORIGIN_A,
+      });
       await expect(
         services.resolution.verify(idOf(claim), verification(), 'operator'),
       ).rejects.toMatchObject({

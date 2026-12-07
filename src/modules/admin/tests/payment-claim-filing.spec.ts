@@ -160,7 +160,11 @@ describe('filing a payment claim', () => {
     });
     const INQUIRY = '71000000-0000-4000-8000-0000000000aa';
     const withAccount = { subscriberAccountId: ACCOUNT_ID };
-    const withoutAccount = { subscriberAccountId: null, serviceInquiryId: INQUIRY };
+    const withoutAccount = {
+      subscriberAccountId: null,
+      serviceInquiryId: INQUIRY,
+      origin: '203.0.113.0/24',
+    };
     const reached: Array<[string, Partial<Counts>, Record<string, unknown>]> = [
       ['ACCOUNT_OPEN_LIMIT', { open_for_account: CLAIM_LIMITS.openPerAccount }, withAccount],
       ['ORDER_DAILY_LIMIT', { filed_for_order: CLAIM_LIMITS.perOrderPerDay }, withAccount],
@@ -212,6 +216,30 @@ describe('filing a payment claim', () => {
       });
       const [insert] = on(calls, 'INSERT INTO operations.subscriber_payment_claim');
       expect(insert?.replacements).toMatchObject({ origin: '203.0.113.0/24' });
+    });
+
+    it('locks every bucket the claim counts against, in sorted order, before counting', async () => {
+      const { writer, calls } = filingWriter();
+      await repositoryOver(writer).create(input(withoutAccount));
+      const locks = on(calls, 'pg_advisory_xact_lock');
+      const keys = locks.map((call) => String(call.replacements.key));
+      expect(keys).toEqual([
+        'claim:inquiry:71000000-0000-4000-8000-0000000000aa',
+        'claim:order:DB-7K2M-9QXA',
+        'claim:origin:203.0.113.0/24',
+        'claim:without-account',
+      ]);
+      const sqls = calls.map((call) => call.sql);
+      const lastLock = sqls.map((sql) => sql.includes('pg_advisory_xact_lock')).lastIndexOf(true);
+      const counting = sqls.findIndex((sql) => sql.includes('AS open_without_account'));
+      expect(lastLock).toBeLessThan(counting);
+    });
+
+    it('locks the account bucket, and not the buckets without an account, for a claim with one', async () => {
+      const { writer, calls } = filingWriter();
+      await repositoryOver(writer).create(input(withAccount));
+      const keys = on(calls, 'pg_advisory_xact_lock').map((call) => String(call.replacements.key));
+      expect(keys).toEqual([`claim:account:${ACCOUNT_ID}`, 'claim:order:DB-7K2M-9QXA']);
     });
 
     it('answers the open claim of the order before any limit: a retry is a 409, not a 429', async () => {
