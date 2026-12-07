@@ -103,7 +103,12 @@ export const claimCreationSchema = z
   });
 
 export const claimStatusQuerySchema = z
-  .object({ orderCode, subscriberAccountId: z.uuid().optional() })
+  .object({
+    orderCode,
+    subscriberAccountId: z.uuid().optional(),
+    /** For a claim without an account: the inquiry the site verified belongs to the order code. */
+    serviceInquiryId: z.uuid().optional(),
+  })
   .strict();
 
 export const claimListQuerySchema = z

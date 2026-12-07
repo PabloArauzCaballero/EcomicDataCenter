@@ -112,7 +112,13 @@ describe('the core’s limits', () => {
 
   it('answers the open claim of the order before any limit: a retry is a 409, not a 429', async () => {
     const { writer } = filingWriter({
-      open: { id: CLAIM_ID, key: '12345678', claimed_at: CLAIMED_AT, account_id: ACCOUNT_ID },
+      open: {
+        id: CLAIM_ID,
+        key: '12345678',
+        claimed_at: CLAIMED_AT,
+        account_id: ACCOUNT_ID,
+        inquiry_id: null,
+      },
       counts: counts({ filed_for_order: 99, open_for_account: 99 }),
     });
     await expect(repositoryOver(writer).create(input())).rejects.toMatchObject({
