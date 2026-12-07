@@ -1,16 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { QueryTypes, type Sequelize, type Transaction } from 'sequelize';
-import {
-  BusinessRuleError,
-  ConflictError,
-  RequestValidationError,
-} from '../../common/errors/application.error';
+import { QueryTypes, type Sequelize } from 'sequelize';
+import { BusinessRuleError, RequestValidationError } from '../../common/errors/application.error';
 import { WRITER_DATABASE } from '../../database/database.tokens';
 import {
   ACCOUNT_EVENT_COLUMNS,
   recordAccountEvent,
   type AccountEventRow,
 } from './subscriber-account-event';
+import { claimReference } from './subscriber-reference-claim';
 import { reversePayment } from './subscriber-payment-void';
 import {
   PAYMENT_COLUMNS,
@@ -23,9 +20,11 @@ import {
 import { ACCOUNT_COLUMNS, endOfLaPazDay, type AccountRow } from './subscription-account-row';
 import {
   coversUntilOverrideError,
+  MIN_REASON_LENGTH,
   listPriceBob,
   paymentActivates,
   planCoverage,
+  referenceError,
   referenceKey,
   sameAmount,
 } from './subscription-billing';
@@ -52,8 +51,9 @@ export class SubscriberPaymentRepository {
    * The core, not the caller, decides the period: `planCoverage` adds one or
    * twelve months to the later of `paid_until` and today in La Paz. The
    * operator's `coversUntil`, when sent, replaces that day if it is neither past
-   * nor more than 13 months ahead, and the row says so. An amount that differs
-   * from the plan's list price is refused unless the operator confirms it.
+   * nor more than 13 months ahead and a `reason` comes with it, and the row says
+   * so. An amount that differs from the plan's list price (every plan has one) is
+   * refused unless the operator confirms it.
    *
    * `paid_until` only moves forward: GREATEST keeps the later of what is stored
    * and what this payment covers, so a late-recorded payment for an earlier
@@ -62,11 +62,12 @@ export class SubscriberPaymentRepository {
    * and ACTIVE accounts become ACTIVE; a SUSPENDED or CANCELLED one keeps its
    * status and the caller is told.
    *
-   * The ledger row is inserted, never updated. The bank reference is unique:
-   * the same transfer recorded again — in a double click, a retry or from two
-   * browsers at once — finds the first row through the unique index and is
-   * answered with 409 instead of becoming a second row. A mistaken payment is
-   * corrected with `voidPayment`, so the history of what was received stays
+   * The ledger row is inserted, never updated. The reference is claimed in the
+   * same transaction (`claimReference`): the same transfer recorded again — in a
+   * double click, a retry or from two browsers at once — finds the claim of the
+   * first and is answered with 409, and the transaction, payment row included,
+   * is rolled back. A reversed payment frees its reference. A mistaken payment
+   * is corrected with `voidPayment`, so the history of what was received stays
    * whole.
    *
    * Returns null when the account does not exist.
@@ -82,7 +83,7 @@ export class SubscriberPaymentRepository {
       if (!account) return null;
 
       const price = listPriceBob(account.plan_code, account.billing_period);
-      const mismatch = price !== null && !sameAmount(payment.amountBob, price);
+      const mismatch = !sameAmount(payment.amountBob, price);
       if (mismatch && !payment.confirmAmountMismatch) {
         throw new BusinessRuleError('The amount differs from the plan list price', {
           reason: 'PAYMENT_AMOUNT_MISMATCH',
@@ -92,9 +93,16 @@ export class SubscriberPaymentRepository {
           billingPeriod: account.billing_period,
         });
       }
+      const weakReference = referenceError(payment.reference);
+      if (weakReference !== null) throw new RequestValidationError({ reference: weakReference });
       const override = payment.coversUntil ?? null;
       const refusal = override === null ? null : coversUntilOverrideError(override, now);
       if (refusal !== null) throw new RequestValidationError({ coversUntil: refusal });
+      if (override !== null && (payment.reason ?? '').trim().length < MIN_REASON_LENGTH) {
+        throw new RequestValidationError({
+          reason: `A reason of at least ${MIN_REASON_LENGTH} characters is required to override coversUntil`,
+        });
+      }
 
       const coverage = planCoverage({
         paidUntil: account.paid_until,
@@ -105,17 +113,16 @@ export class SubscriberPaymentRepository {
       const inserted = await this.writer.query<PaymentRow>(
         `INSERT INTO operations.subscriber_payment (
            subscriber_account_id, amount_bob, covers_until, reference, reference_key, recorded_by,
-           recorded_at, kind, plan_code, billing_period, period_start, list_price_bob,
+           recorded_at, kind, payment_method, plan_code, billing_period, period_start, list_price_bob,
            coverage_overridden, amount_mismatch_confirmed, previous_paid_until, previous_status,
            reason
          ) VALUES (
            CAST(:subscriberAccountId AS uuid), CAST(:amountBob AS numeric(12,2)),
            CAST(:coversUntil AS date), :reference, :referenceKey, :recordedBy, clock_timestamp(),
-           'PAYMENT', :planCode, :billingPeriod, CAST(:periodStart AS date),
+           'PAYMENT', :method, :planCode, :billingPeriod, CAST(:periodStart AS date),
            CAST(:listPriceBob AS numeric(12,2)), :overridden, :mismatchConfirmed,
            CAST(:previousPaidUntil AS timestamptz), :previousStatus, CAST(:reason AS text)
          )
-         ON CONFLICT (reference_key) WHERE reference_key IS NOT NULL DO NOTHING
          RETURNING ${PAYMENT_COLUMNS}`,
         {
           type: QueryTypes.SELECT,
@@ -127,10 +134,11 @@ export class SubscriberPaymentRepository {
             reference: payment.reference,
             referenceKey: referenceKey(payment.reference),
             recordedBy: recordedBy.slice(0, 200),
+            method: payment.method,
             planCode: account.plan_code,
             billingPeriod: account.billing_period,
             periodStart: coverage.periodStart,
-            listPriceBob: price === null ? null : price.toFixed(2),
+            listPriceBob: price.toFixed(2),
             overridden: coverage.overridden,
             mismatchConfirmed: mismatch,
             previousPaidUntil: account.paid_until ? account.paid_until.toISOString() : null,
@@ -139,8 +147,12 @@ export class SubscriberPaymentRepository {
           },
         },
       );
-      const row = inserted[0];
-      if (!row) throw await this.duplicateReference(payment.reference, transaction);
+      const row = inserted[0]!;
+      await claimReference(this.writer, transaction, {
+        reference: payment.reference,
+        subscriberPaymentId: row.subscriber_payment_id,
+        subscriberAccountId,
+      });
 
       const updated = await this.writer.query<AccountRow>(
         `UPDATE operations.subscriber_account
@@ -229,28 +241,5 @@ export class SubscriberPaymentRepository {
         ORDER BY occurred_at DESC, subscriber_account_event_id DESC`,
       { type: QueryTypes.SELECT, replacements: { subscriberAccountId } },
     );
-  }
-
-  /** The 409 for a reference already recorded, naming the payment that holds it. */
-  private async duplicateReference(
-    reference: string,
-    transaction: Transaction,
-  ): Promise<ConflictError> {
-    const rows = await this.writer.query<PaymentRow>(
-      `SELECT ${PAYMENT_COLUMNS} FROM operations.subscriber_payment
-        WHERE reference_key = :referenceKey`,
-      {
-        type: QueryTypes.SELECT,
-        transaction,
-        replacements: { referenceKey: referenceKey(reference) },
-      },
-    );
-    const existing = rows[0];
-    return new ConflictError('This payment reference was already recorded', {
-      reason: 'PAYMENT_REFERENCE_DUPLICATE',
-      existingPaymentId: existing?.subscriber_payment_id ?? null,
-      existingSubscriberAccountId: existing?.subscriber_account_id ?? null,
-      recordedAt: existing?.recorded_at.toISOString() ?? null,
-    });
   }
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { referenceError } from './subscription-reference';
 import { PASSWORD_MINIMUM_LENGTH } from './subscription-secrets';
 
 export const PLAN_CODES = ['analista', 'profesional', 'institucional'] as const;
@@ -7,6 +8,8 @@ export const ACCOUNT_STATUSES = ['PENDING', 'TRIAL', 'ACTIVE', 'SUSPENDED', 'CAN
 export const USAGE_KINDS = ['API', 'DOWNLOAD', 'CHAT', 'MAP'] as const;
 export const TOKEN_PURPOSES = ['ACTIVATE', 'RESET'] as const;
 export const NOTICE_KINDS = ['USAGE_80', 'EXPIRY_5D', 'GRACE'] as const;
+/** The only way a plan is paid for: the Yape QR. */
+export const PAYMENT_METHODS = ['YAPE'] as const;
 
 export type PlanCode = (typeof PLAN_CODES)[number];
 export type BillingPeriod = (typeof BILLING_PERIODS)[number];
@@ -14,6 +17,7 @@ export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 export type UsageKind = (typeof USAGE_KINDS)[number];
 export type TokenPurpose = (typeof TOKEN_PURPOSES)[number];
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 /** E-mail compared and stored lowercased, so one person cannot hold two accounts. */
 const email = z
@@ -129,8 +133,8 @@ export const accountUpdateSchema = z
     organization: patchText(160),
     /** Clears the owner's sign-in lock and failure count; only `true` is meaningful. */
     unlock: z.literal(true).optional(),
-    /** Why the plan or state changes; kept in the account's history. */
-    reason: z.string().trim().min(3).max(300).optional(),
+    /** Why the plan or state changes (5 characters at least for a state); kept in the history. */
+    reason: z.string().trim().min(5).max(300).optional(),
   })
   .strict();
 
@@ -182,10 +186,12 @@ export const memberCreationSchema = z
 /**
  * A payment as the operator reports it. The core, not the operator, works out
  * the period it buys (`planCoverage`): `coversUntil` is an override, checked
- * against today, and `confirmAmountMismatch` must be sent for an amount that
- * differs from the plan's list price. `reference` — the bank or QR transaction
- * number — is required: it is what makes recording the same payment twice a
- * conflict instead of a second row.
+ * against today and only accepted with a `reason`, and `confirmAmountMismatch`
+ * must be sent for an amount that differs from the plan's list price.
+ * `reference` — the Yape operation number — is required, at least 6 letters or
+ * digits once normalised: it is what makes recording the same payment twice a
+ * conflict instead of a second row. `method` is optional and can only be
+ * `YAPE`, the one way a plan is paid.
  */
 export const paymentSchema = z
   .object({
@@ -196,15 +202,23 @@ export const paymentSchema = z
       .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6, {
         message: 'At most two decimals',
       }),
-    reference: z.string().trim().min(1).max(200),
+    reference: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .refine((value) => referenceError(value) === null, {
+        message: 'The reference needs at least 6 letters or digits',
+      }),
+    method: z.enum(PAYMENT_METHODS).default('YAPE'),
     coversUntil: z.iso.date().optional(),
     confirmAmountMismatch: z.boolean().default(false),
     /** Why the covered day was overridden, or any note about the payment. */
-    reason: z.string().trim().min(3).max(300).optional(),
+    reason: z.string().trim().min(5).max(300).optional(),
   })
   .strict();
 
-export const paymentVoidSchema = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
+export const paymentVoidSchema = z.object({ reason: z.string().trim().min(5).max(300) }).strict();
 
 export const tokenRequestSchema = z.object({ purpose: z.enum(TOKEN_PURPOSES) }).strict();
 

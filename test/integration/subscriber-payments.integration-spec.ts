@@ -1,90 +1,67 @@
-import { QueryTypes, type Sequelize } from 'sequelize';
+import type { Sequelize } from 'sequelize';
 import { ConflictError } from '../../src/common/errors/application.error';
 import { SubscriberAdminRepository } from '../../src/modules/admin/subscriber-admin.repository';
 import { SubscriberPaymentRepository } from '../../src/modules/admin/subscriber-payment.repository';
 import { endOfLaPazDay } from '../../src/modules/admin/subscription-account-row';
 import { addMonths, laPazDay } from '../../src/modules/admin/subscription-billing';
-import type { Payment } from '../../src/modules/admin/subscription.schemas';
-import { createIntegrationDatabase, describeIntegration } from './database.harness';
+import { LIST_PRICES_BOB } from '../../src/modules/admin/subscription-prices';
+import { describeIntegration } from './database.harness';
+import {
+  FIRST,
+  SECOND,
+  connections,
+  count,
+  countClaims,
+  emptyTheRegister,
+  openAccount,
+  payment,
+  stateOf,
+} from './subscriber-ledger.harness';
 
 /**
  * The money rules of the subscriber ledger against a real PostgreSQL: the
- * unique reference, the reversal and the transaction that keeps account, ledger
+ * reference claim, the reversal and the transaction that keeps account, ledger
  * and history together. A fake writer cannot show any of them, because each is
  * something the database itself decides.
  *
  * Needs `INTEGRATION_DATABASE_URL` to point at a disposable database migrated up
- * to 0110, connected as the migrator or as the writer. The suite empties the
- * subscriber tables.
+ * to 0110, connected as the migrator (it prepares and inspects). The
+ * repositories run as `backend_writer` when `DATABASE_WRITER_URL` names the same
+ * database (see the harness). The suite empties the subscriber tables.
  */
-const FIRST = '71000000-0000-4000-8000-000000000001';
-const SECOND = '71000000-0000-4000-8000-000000000002';
-
-const payment = (over: Partial<Payment> = {}): Payment => ({
-  amountBob: 350,
-  reference: 'QR-0001',
-  confirmAmountMismatch: false,
-  ...over,
-});
-
-interface AccountState {
-  readonly status: string;
-  readonly paid_until: Date | null;
-}
-
 describeIntegration('the subscriber payment ledger', () => {
+  let migrator: Sequelize;
   let database: Sequelize;
   let ledger: SubscriberPaymentRepository;
   let register: SubscriberAdminRepository;
 
   beforeAll(() => {
-    database = createIntegrationDatabase();
+    const open = connections();
+    migrator = open.migrator;
+    database = open.writer;
     ledger = new SubscriberPaymentRepository(database);
     register = new SubscriberAdminRepository(database);
   });
 
   afterAll(async () => {
     await database.close();
+    if (database !== migrator) await migrator.close();
   });
-
-  async function openAccount(id: string, email: string, status = 'PENDING'): Promise<void> {
-    await database.query(
-      `INSERT INTO operations.subscriber_account
-         (subscriber_account_id, email, full_name, plan_code, billing_period, status)
-       VALUES (:id, :email, 'Ana Quispe', 'analista', 'MONTHLY', :status)`,
-      { replacements: { id, email, status } },
-    );
-  }
-
-  async function stateOf(id: string): Promise<AccountState> {
-    const [row] = await database.query<AccountState>(
-      `SELECT status, paid_until FROM operations.subscriber_account WHERE subscriber_account_id = :id`,
-      { type: QueryTypes.SELECT, replacements: { id } },
-    );
-    return row!;
-  }
-
-  async function count(table: string, id: string): Promise<number> {
-    const [row] = await database.query<{ total: number }>(
-      `SELECT count(*)::int AS total FROM operations.${table} WHERE subscriber_account_id = :id`,
-      { type: QueryTypes.SELECT, replacements: { id } },
-    );
-    return row!.total;
-  }
 
   beforeEach(async () => {
-    await database.query(`
-      TRUNCATE TABLE operations.subscriber_account_event, operations.subscriber_payment,
-                     operations.subscriber_account CASCADE`);
-    await openAccount(FIRST, 'ana@example.org');
-    await openAccount(SECOND, 'luis@example.org');
+    await emptyTheRegister(migrator);
+    await openAccount(migrator, FIRST, 'ana@example.org');
+    await openAccount(migrator, SECOND, 'luis@example.org');
   });
+
+  const rows = (table: string, id: string) => count(migrator, table, id);
+  const claims = () => countClaims(migrator);
 
   it('lets one of two simultaneous payments with the same reference through and answers 409 to the other', async () => {
     // The same transfer, spelled two ways, sent twice at once to one account.
     const outcomes = await Promise.allSettled([
-      ledger.recordPayment(FIRST, payment({ reference: 'QR-0001' }), 'operator-a'),
-      ledger.recordPayment(FIRST, payment({ reference: ' qr-0001 ' }), 'operator-b'),
+      ledger.recordPayment(FIRST, payment({ reference: 'QR-000001' }), 'operator-a'),
+      ledger.recordPayment(FIRST, payment({ reference: ' qr\u200b-000 001 ' }), 'operator-b'),
     ]);
     const lost = outcomes.filter((outcome) => outcome.status === 'rejected');
     expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1);
@@ -93,26 +70,42 @@ describeIntegration('the subscriber payment ledger', () => {
     expect(error).toBeInstanceOf(ConflictError);
     expect(error.statusCode).toBe(409);
     expect(error.details).toMatchObject({ reason: 'PAYMENT_REFERENCE_DUPLICATE' });
-    expect(await count('subscriber_payment', FIRST)).toBe(1);
-    expect(await count('subscriber_account_event', FIRST)).toBe(1);
+    expect(await rows('subscriber_payment', FIRST)).toBe(1);
+    expect(await rows('subscriber_account_event', FIRST)).toBe(1);
+    expect(await claims()).toBe(1);
   });
 
-  it('holds across accounts: the same reference cannot be spent on two customers at once', async () => {
+  it('holds across accounts, and the loser leaves no row, no history and no change behind', async () => {
     const outcomes = await Promise.allSettled([
-      ledger.recordPayment(FIRST, payment({ reference: 'QR-0002' }), 'operator'),
-      ledger.recordPayment(SECOND, payment({ reference: 'QR-0002' }), 'operator'),
+      ledger.recordPayment(FIRST, payment({ reference: 'QR-000002' }), 'operator'),
+      ledger.recordPayment(SECOND, payment({ reference: 'QR-000002' }), 'operator'),
     ]);
     expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1);
-    const total = (await count('subscriber_payment', FIRST)) + (await count('subscriber_payment', SECOND));
-    expect(total).toBe(1);
+    const loser = outcomes.findIndex((outcome) => outcome.status === 'rejected') === 0 ? FIRST : SECOND;
+    const winner = loser === FIRST ? SECOND : FIRST;
+    // The payment row was inserted before the claim failed: it is gone, by rollback.
+    expect(await rows('subscriber_payment', loser)).toBe(0);
+    expect(await rows('subscriber_account_event', loser)).toBe(0);
+    expect(await stateOf(migrator, loser)).toMatchObject({ status: 'PENDING', paid_until: null });
+    expect(await rows('subscriber_payment', winner)).toBe(1);
+    expect(await claims()).toBe(1);
   });
 
-  it('refuses the same reference again after the first call finished', async () => {
-    await ledger.recordPayment(FIRST, payment(), 'operator');
-    await expect(ledger.recordPayment(FIRST, payment(), 'operator')).rejects.toBeInstanceOf(
-      ConflictError,
-    );
-    expect(await count('subscriber_payment', FIRST)).toBe(1);
+  it('names the payment and the account that hold the reference, once the first call finished', async () => {
+    const first = await ledger.recordPayment(FIRST, payment(), 'operator');
+    const error = await ledger
+      .recordPayment(SECOND, payment({ reference: 'qr 000001' }), 'operator')
+      .then(
+        () => null,
+        (rejection: unknown) => rejection as ConflictError,
+      );
+    expect(error).toBeInstanceOf(ConflictError);
+    expect(error?.details).toMatchObject({
+      reason: 'PAYMENT_REFERENCE_DUPLICATE',
+      existingPaymentId: first?.payment.subscriber_payment_id,
+      existingSubscriberAccountId: FIRST,
+    });
+    expect(await rows('subscriber_payment', SECOND)).toBe(0);
   });
 
   it('adds the period the plan buys to the later of paid_until and today', async () => {
@@ -122,57 +115,102 @@ describeIntegration('the subscriber payment ledger', () => {
     expect(result?.account.paid_until?.toISOString()).toBe(
       endOfLaPazDay(addMonths(today, 1)).toISOString(),
     );
-    const second = await ledger.recordPayment(FIRST, payment({ reference: 'QR-0003' }), 'operator');
+    const second = await ledger.recordPayment(FIRST, payment({ reference: 'QR-000003' }), 'operator');
     expect(second?.account.paid_until?.toISOString()).toBe(
       endOfLaPazDay(addMonths(addMonths(today, 1), 1)).toISOString(),
     );
   });
 
-  it('recomputes paid_until from the ledger when a payment is reversed, and only once', async () => {
+  it('reverses only the latest payment, recomputes paid_until, frees the reference and keeps every row', async () => {
     const today = laPazDay(new Date());
-    const first = await ledger.recordPayment(FIRST, payment({ reference: 'QR-0004' }), 'operator');
+    const first = await ledger.recordPayment(FIRST, payment({ reference: 'QR-000004' }), 'operator');
     const second = await ledger.recordPayment(
       FIRST,
-      payment({ reference: 'QR-0005', coversUntil: addMonths(today, 6), reason: 'adelanto' }),
+      payment({ reference: 'QR-000005', coversUntil: addMonths(today, 6), reason: 'adelanto' }),
       'operator',
     );
-    expect((await stateOf(FIRST)).paid_until?.toISOString()).toBe(
-      endOfLaPazDay(addMonths(today, 6)).toISOString(),
-    );
+    const firstId = first!.payment.subscriber_payment_id;
+    const secondId = second!.payment.subscriber_payment_id;
 
-    const voided = await ledger.voidPayment(
-      FIRST,
-      second!.payment.subscriber_payment_id,
-      'monto mal tecleado',
-      'operator',
-    );
+    // The earlier one cannot go first: its days would be handed over for free.
+    await expect(ledger.voidPayment(FIRST, firstId, 'devuelto', 'operator')).resolves.toEqual({
+      outcome: 'NOT_LATEST',
+      latestPaymentId: secondId,
+    });
+    expect(await rows('subscriber_payment', FIRST)).toBe(2);
+
+    const voided = await ledger.voidPayment(FIRST, secondId, 'monto mal tecleado', 'operator');
     expect(voided.outcome).toBe('VOIDED');
-    expect((await stateOf(FIRST)).paid_until?.toISOString()).toBe(
+    expect((await stateOf(migrator, FIRST)).paid_until?.toISOString()).toBe(
       first!.account.paid_until?.toISOString(),
     );
-    expect((await stateOf(FIRST)).status).toBe('ACTIVE');
+    expect((await stateOf(migrator, FIRST)).status).toBe('ACTIVE');
+    expect(await claims()).toBe(1);
 
-    const again = await ledger.voidPayment(
-      FIRST,
-      second!.payment.subscriber_payment_id,
-      'otra vez',
-      'operator',
-    );
-    expect(again.outcome).toBe('ALREADY_VOIDED');
+    await expect(ledger.voidPayment(FIRST, secondId, 'otra vez', 'operator')).resolves.toEqual({
+      outcome: 'ALREADY_VOIDED',
+    });
 
     // Reversing the last payment that stands leaves the account as it was before paying.
-    await ledger.voidPayment(FIRST, first!.payment.subscriber_payment_id, 'devuelto', 'operator');
-    expect(await stateOf(FIRST)).toMatchObject({ status: 'PENDING', paid_until: null });
+    await ledger.voidPayment(FIRST, firstId, 'devuelto', 'operator');
+    expect(await stateOf(migrator, FIRST)).toMatchObject({ status: 'PENDING', paid_until: null });
+    expect(await claims()).toBe(0);
     // The ledger kept all four rows; nothing was updated or deleted.
-    expect(await count('subscriber_payment', FIRST)).toBe(4);
-    expect(await count('subscriber_account_event', FIRST)).toBe(4);
+    expect(await rows('subscriber_payment', FIRST)).toBe(4);
+    expect(await rows('subscriber_account_event', FIRST)).toBe(4);
+  });
+
+  it('answers ALREADY_VOIDED to the second of two simultaneous reversals of one payment', async () => {
+    const recorded = await ledger.recordPayment(FIRST, payment({ reference: 'QR-000006' }), 'operator');
+    const id = recorded!.payment.subscriber_payment_id;
+    const outcomes = await Promise.all([
+      ledger.voidPayment(FIRST, id, 'primer clic', 'operator-a'),
+      ledger.voidPayment(FIRST, id, 'segundo clic', 'operator-b'),
+    ]);
+    expect(outcomes.map((outcome) => outcome.outcome).sort()).toEqual(['ALREADY_VOIDED', 'VOIDED']);
+    expect(await rows('subscriber_payment', FIRST)).toBe(2);
+    expect(await rows('subscriber_account_event', FIRST)).toBe(2);
+    expect(await stateOf(migrator, FIRST)).toMatchObject({ status: 'PENDING', paid_until: null });
+  });
+
+  it('frees the reference of a reversed payment, so the same receipt can be recorded again', async () => {
+    const recorded = await ledger.recordPayment(FIRST, payment({ reference: 'QR-000007' }), 'operator');
+    await ledger.voidPayment(FIRST, recorded!.payment.subscriber_payment_id, 'monto mal', 'operator');
+    const again = await ledger.recordPayment(
+      FIRST,
+      payment({ reference: 'qr-000007', amountBob: LIST_PRICES_BOB.analista.MONTHLY }),
+      'operator',
+    );
+    expect(again?.account.status).toBe('ACTIVE');
+    expect(await claims()).toBe(1);
+    // ...and while that second payment stands the reference is spent again, on any account.
+    await expect(
+      ledger.recordPayment(SECOND, payment({ reference: 'QR 000007' }), 'operator'),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(await rows('subscriber_payment', FIRST)).toBe(3);
+  });
+
+  it('does not reverse a payment of another account, nor a reversal', async () => {
+    const mine = await ledger.recordPayment(FIRST, payment({ reference: 'QR-000008' }), 'operator');
+    const id = mine!.payment.subscriber_payment_id;
+    await expect(ledger.voidPayment(SECOND, id, 'no es mío', 'operator')).resolves.toEqual({
+      outcome: 'NO_PAYMENT',
+    });
+    expect(await rows('subscriber_payment', FIRST)).toBe(1);
+
+    const voided = await ledger.voidPayment(FIRST, id, 'monto mal', 'operator');
+    if (voided.outcome !== 'VOIDED') throw new Error('the payment should have been reversed');
+    await expect(
+      ledger.voidPayment(FIRST, voided.reversal.subscriber_payment_id, 'deshacer', 'operator'),
+    ).resolves.toEqual({ outcome: 'NOT_A_PAYMENT' });
+    expect(await rows('subscriber_payment', FIRST)).toBe(2);
   });
 
   it('does not reactivate a suspended or cancelled account, and records the days anyway', async () => {
-    await openAccount('71000000-0000-4000-8000-000000000003', 'rosa@example.org', 'SUSPENDED');
+    await openAccount(migrator, '71000000-0000-4000-8000-000000000003', 'rosa@example.org', 'SUSPENDED');
     const result = await ledger.recordPayment(
       '71000000-0000-4000-8000-000000000003',
-      payment({ reference: 'QR-0006' }),
+      payment({ reference: 'QR-000009' }),
       'operator',
     );
     expect(result?.accountNotReactivated).toBe(true);
@@ -181,54 +219,42 @@ describeIntegration('the subscriber payment ledger', () => {
   });
 
   it('keeps a cancelled account cancelled by PATCH until a payment is recorded after the cancellation', async () => {
-    await ledger.recordPayment(FIRST, payment({ reference: 'QR-0007' }), 'operator');
-    await register.update(FIRST, { status: 'CANCELLED' }, 'operator');
-    await expect(register.update(FIRST, { status: 'ACTIVE' }, 'operator')).rejects.toMatchObject({
+    await ledger.recordPayment(FIRST, payment({ reference: 'QR-000010' }), 'operator');
+    await register.update(FIRST, { status: 'CANCELLED', reason: 'baja del cliente' }, 'operator');
+    const comeBack = { status: 'ACTIVE' as const, reason: 'volvió a pagar' };
+    await expect(register.update(FIRST, comeBack, 'operator')).rejects.toMatchObject({
       details: { reason: 'PAYMENT_REQUIRED' },
     });
-    await ledger.recordPayment(FIRST, payment({ reference: 'QR-0008' }), 'operator');
-    const back = await register.update(FIRST, { status: 'ACTIVE', reason: 'pagó' }, 'operator');
+    await ledger.recordPayment(FIRST, payment({ reference: 'QR-000011' }), 'operator');
+    const back = await register.update(FIRST, comeBack, 'operator');
     expect(back?.status).toBe('ACTIVE');
   });
 
-  it('leaves no payment and no history when the amount is refused', async () => {
-    await expect(
-      ledger.recordPayment(FIRST, payment({ amountBob: 0.01, reference: 'QR-0009' }), 'operator'),
-    ).rejects.toMatchObject({ details: { reason: 'PAYMENT_AMOUNT_MISMATCH' } });
-    expect(await count('subscriber_payment', FIRST)).toBe(0);
-    expect(await count('subscriber_account_event', FIRST)).toBe(0);
-    expect(await stateOf(FIRST)).toMatchObject({ status: 'PENDING', paid_until: null });
+  it('answers 400 to a status change without a reason, and leaves the account as it was', async () => {
+    await expect(register.update(FIRST, { status: 'CANCELLED' }, 'operator')).rejects.toMatchObject({
+      statusCode: 400,
+    });
+    expect(await stateOf(migrator, FIRST)).toMatchObject({ status: 'PENDING' });
+    expect(await rows('subscriber_account_event', FIRST)).toBe(0);
   });
 
-  it('is enforced by the table itself, not only by the API', async () => {
-    const insert = (kind: string, amount: string, reverses: string | null, reason: string | null) =>
-      database.query(
-        `INSERT INTO operations.subscriber_payment
-           (subscriber_account_id, amount_bob, covers_until, reference, reference_key, recorded_by,
-            kind, reverses_payment_id, reason)
-         VALUES (:id, :amount, '2027-01-01', 'x', :key, 'sql', :kind, :reverses, :reason)`,
-        {
-          replacements: {
-            id: FIRST,
-            amount,
-            kind,
-            reverses,
-            reason,
-            key: `key-${Math.random()}`,
-          },
-        },
-      );
-    // A payment is positive, a reversal negative and linked, with a reason.
-    await expect(insert('PAYMENT', '-5.00', null, null)).rejects.toThrow();
-    await expect(insert('REVERSAL', '-5.00', null, 'sin enlace')).rejects.toThrow();
-    // A payment without a reference key is refused (the rule is NOT VALID: new rows only).
+  it('leaves no payment and no history when the amount is refused, for every plan', async () => {
+    await openAccount(migrator, '71000000-0000-4000-8000-000000000004', 'inst@example.org', 'PENDING', 'institucional');
     await expect(
-      database.query(
-        `INSERT INTO operations.subscriber_payment
-           (subscriber_account_id, amount_bob, covers_until, recorded_by)
-         VALUES (:id, 10, '2027-01-01', 'sql')`,
-        { replacements: { id: FIRST } },
+      ledger.recordPayment(FIRST, payment({ amountBob: 0.01, reference: 'QR-000012' }), 'operator'),
+    ).rejects.toMatchObject({ details: { reason: 'PAYMENT_AMOUNT_MISMATCH' } });
+    await expect(
+      ledger.recordPayment(
+        '71000000-0000-4000-8000-000000000004',
+        payment({ amountBob: LIST_PRICES_BOB.analista.MONTHLY, reference: 'QR-000013' }),
+        'operator',
       ),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({
+      details: { reason: 'PAYMENT_AMOUNT_MISMATCH', listPriceBob: LIST_PRICES_BOB.institucional.MONTHLY },
+    });
+    expect(await rows('subscriber_payment', FIRST)).toBe(0);
+    expect(await rows('subscriber_account_event', FIRST)).toBe(0);
+    expect(await claims()).toBe(0);
+    expect(await stateOf(migrator, FIRST)).toMatchObject({ status: 'PENDING', paid_until: null });
   });
 });

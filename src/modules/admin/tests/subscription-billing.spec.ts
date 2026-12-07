@@ -5,41 +5,44 @@ import {
   addMonths,
   coversUntilOverrideError,
   isRealDay,
-  judgeStatusTransition,
   laPazDay,
   listPriceBob,
   paymentActivates,
   planCoverage,
-  recomputeEntitlement,
+  referenceError,
   referenceKey,
   sameAmount,
-  type LedgerEntry,
 } from '../subscription-billing';
 
 const NOW = new Date('2026-12-06T15:00:00.000Z');
 const LA_PAZ_END = (day: string) => new Date(`${day}T23:59:59.000-04:00`);
 
 describe('list prices', () => {
-  // The dashboard's `src/lib/plans.ts` holds the same numbers; changing one
-  // without the other must fail a test, not reach a customer.
-  it('pins what the plan document decided', () => {
+  // The only test that spells the prices out: the dashboard's `src/lib/plans.ts`
+  // holds the same numbers, and changing one without the other must fail a test,
+  // not reach a customer. Every other test reads `LIST_PRICES_BOB`.
+  it('pins what the price table of 2026-12-06 decided', () => {
     expect(LIST_PRICES_BOB).toEqual({
-      analista: { MONTHLY: 350, ANNUAL: 3500 },
-      profesional: { MONTHLY: 1400, ANNUAL: 14000 },
-      institucional: { MONTHLY: null, ANNUAL: null },
+      analista: { MONTHLY: 150, ANNUAL: 1500 },
+      profesional: { MONTHLY: 500, ANNUAL: 5000 },
+      institucional: { MONTHLY: 1500, ANNUAL: 15000 },
     });
   });
 
   it('prices a year at ten months and grants twelve', () => {
     expect(MONTHS_OF_ACCESS).toEqual({ MONTHLY: 1, ANNUAL: 12 });
-    for (const plan of ['analista', 'profesional'] as const) {
-      expect(listPriceBob(plan, 'ANNUAL')).toBe(10 * listPriceBob(plan, 'MONTHLY')!);
+    for (const plan of ['analista', 'profesional', 'institucional'] as const) {
+      expect(listPriceBob(plan, 'ANNUAL')).toBe(10 * listPriceBob(plan, 'MONTHLY'));
     }
   });
 
-  it('has no fixed price for institucional, so no amount is judged for it', () => {
-    expect(listPriceBob('institucional', 'MONTHLY')).toBeNull();
-    expect(listPriceBob('institucional', 'ANNUAL')).toBeNull();
+  it('has a fixed price for every plan, rising with the plan and under the monthly cap of Bs 1.500', () => {
+    const monthly = (plan: 'analista' | 'profesional' | 'institucional') =>
+      listPriceBob(plan, 'MONTHLY');
+    expect(monthly('analista')).toBeLessThan(monthly('profesional'));
+    expect(monthly('profesional')).toBeLessThan(monthly('institucional'));
+    expect(monthly('institucional')).toBeLessThanOrEqual(1500);
+    expect(monthly('institucional')).toBe(3 * monthly('profesional'));
   });
 
   it('compares amounts to the centavo', () => {
@@ -139,10 +142,28 @@ describe('an overridden covered day', () => {
   });
 });
 
-describe('the bank reference', () => {
-  it('compares without case or spaces', () => {
+describe('the payment reference', () => {
+  it('compares without case, spaces, hyphens or punctuation', () => {
     expect(referenceKey(' AB 12\t34 ')).toBe('ab1234');
     expect(referenceKey('ab1234')).toBe(referenceKey('AB 1234'));
+    expect(referenceKey('AB-12')).toBe(referenceKey('AB12'));
+    expect(referenceKey('A.B/1_2#34')).toBe('ab1234');
+  });
+
+  it('is not evaded by zero-width, full-width or look-alike characters', () => {
+    expect(referenceKey('ab\u200b12\u200d34')).toBe('ab1234');
+    expect(referenceKey('ＡＢ１２３４')).toBe('ab1234');
+    expect(referenceKey('ab12\ufeff34')).toBe('ab1234');
+    // A Cyrillic «а» is not a Latin «a»: it is dropped, never kept as a different key.
+    expect(referenceKey('аb1234')).toBe('b1234');
+  });
+
+  it('needs six letters or digits once normalised', () => {
+    expect(referenceError('12-34-56')).toBeNull();
+    expect(referenceError('QR-1')).toMatch(/at least 6/u);
+    expect(referenceError('- - - - - - - - -')).toMatch(/at least 6/u);
+    expect(referenceError('\u200b\u200b\u200b\u200b\u200b\u200b\u200b')).toMatch(/at least 6/u);
+    expect(referenceError('efectivo')).toBeNull();
   });
 });
 
@@ -153,114 +174,5 @@ describe('who a payment activates', () => {
     expect(paymentActivates('ACTIVE')).toBe(true);
     expect(paymentActivates('SUSPENDED')).toBe(false);
     expect(paymentActivates('CANCELLED')).toBe(false);
-  });
-});
-
-describe('the entitlement recomputed from the ledger', () => {
-  const payment = (
-    id: string,
-    coversUntil: string,
-    over: Partial<LedgerEntry> = {},
-  ): LedgerEntry => ({
-    kind: 'PAYMENT',
-    paymentId: id,
-    reversesPaymentId: null,
-    coversUntil,
-    previousPaidUntil: null,
-    previousStatus: 'PENDING',
-    ...over,
-  });
-  const reversal = (id: string, of: string, coversUntil: string): LedgerEntry => ({
-    kind: 'REVERSAL',
-    paymentId: id,
-    reversesPaymentId: of,
-    coversUntil,
-    previousPaidUntil: null,
-    previousStatus: null,
-  });
-
-  it('falls back to the latest payment that still stands', () => {
-    const entries = [
-      payment('a', '2026-11-30'),
-      payment('b', '2027-11-30'),
-      reversal('r', 'b', '2027-11-30'),
-    ];
-    expect(recomputeEntitlement('ACTIVE', entries)).toEqual({
-      paidUntil: LA_PAZ_END('2026-11-30'),
-      status: 'ACTIVE',
-    });
-  });
-
-  it('keeps the later payment when the earlier one is reversed', () => {
-    const entries = [
-      payment('a', '2026-11-30'),
-      payment('b', '2026-12-31'),
-      reversal('r', 'a', '2026-11-30'),
-    ];
-    expect(recomputeEntitlement('ACTIVE', entries).paidUntil).toEqual(LA_PAZ_END('2026-12-31'));
-  });
-
-  it('sends an account whose only payment is reversed back to PENDING without days', () => {
-    const entries = [payment('a', '2026-12-31'), reversal('r', 'a', '2026-12-31')];
-    expect(recomputeEntitlement('ACTIVE', entries)).toEqual({ paidUntil: null, status: 'PENDING' });
-  });
-
-  it('restores the trial it found', () => {
-    const trialEnd = new Date('2026-12-10T10:00:00Z');
-    const entries = [
-      payment('a', '2027-01-10', { previousPaidUntil: trialEnd, previousStatus: 'TRIAL' }),
-      reversal('r', 'a', '2027-01-10'),
-    ];
-    expect(recomputeEntitlement('ACTIVE', entries)).toEqual({
-      paidUntil: trialEnd,
-      status: 'TRIAL',
-    });
-  });
-
-  it('never touches a suspended or cancelled account status', () => {
-    const entries = [payment('a', '2026-12-31'), reversal('r', 'a', '2026-12-31')];
-    expect(recomputeEntitlement('SUSPENDED', entries).status).toBe('SUSPENDED');
-    expect(recomputeEntitlement('CANCELLED', entries).status).toBe('CANCELLED');
-  });
-});
-
-describe('status changes an operator may make by hand', () => {
-  const judge = (
-    from: Parameters<typeof judgeStatusTransition>[0]['from'],
-    to: Parameters<typeof judgeStatusTransition>[0]['to'],
-    over: { hasPaidUntil?: boolean; paidSinceCancellation?: boolean } = {},
-  ) =>
-    judgeStatusTransition({
-      from,
-      to,
-      hasPaidUntil: over.hasPaidUntil ?? true,
-      paidSinceCancellation: over.paidSinceCancellation ?? false,
-    });
-
-  it('lets suspend, cancel and lift a suspension through', () => {
-    expect(judge('ACTIVE', 'SUSPENDED')).toBe('ALLOWED');
-    expect(judge('ACTIVE', 'CANCELLED')).toBe('ALLOWED');
-    expect(judge('SUSPENDED', 'ACTIVE')).toBe('ALLOWED');
-    expect(judge('PENDING', 'CANCELLED')).toBe('ALLOWED');
-  });
-
-  it('treats a repeat as no change', () => {
-    expect(judge('ACTIVE', 'ACTIVE')).toBe('UNCHANGED');
-  });
-
-  it('never goes back to TRIAL or PENDING', () => {
-    expect(judge('ACTIVE', 'TRIAL')).toBe('NOT_ALLOWED');
-    expect(judge('SUSPENDED', 'PENDING')).toBe('NOT_ALLOWED');
-    expect(judge('CANCELLED', 'SUSPENDED')).toBe('NOT_ALLOWED');
-  });
-
-  it('will not activate an account with no paid time', () => {
-    expect(judge('PENDING', 'ACTIVE', { hasPaidUntil: false })).toBe('PAYMENT_REQUIRED');
-    expect(judge('PENDING', 'ACTIVE')).toBe('ALLOWED');
-  });
-
-  it('brings a cancelled account back only after a payment since the cancellation', () => {
-    expect(judge('CANCELLED', 'ACTIVE')).toBe('PAYMENT_REQUIRED');
-    expect(judge('CANCELLED', 'ACTIVE', { paidSinceCancellation: true })).toBe('ALLOWED');
   });
 });

@@ -15,6 +15,7 @@ export function toPaymentItem(row: PaymentRow) {
     reversesPaymentId: row.reverses_payment_id,
     reversedByPaymentId: row.reversed_by_payment_id ?? null,
     reason: row.reason,
+    method: row.payment_method,
     planCode: row.plan_code,
     billingPeriod: row.billing_period,
     periodStart: row.period_start,
@@ -69,5 +70,17 @@ export function assertVoided(
     throw new ConflictError('This payment was already reversed', {
       reason: 'PAYMENT_ALREADY_VOIDED',
     });
+  }
+  if (result.outcome === 'NOT_LATEST') {
+    throw new ConflictError(
+      'Only the latest payment of the account can be reversed: reverse the payments after it first',
+      { reason: 'PAYMENT_NOT_LATEST', latestPaymentId: result.latestPaymentId },
+    );
+  }
+  if (result.outcome === 'PREDATES_SNAPSHOT') {
+    throw new ConflictError(
+      'This payment was recorded before the ledger kept the account state it found, so reversing it cannot restore that state',
+      { reason: 'PAYMENT_PREDATES_SNAPSHOT' },
+    );
   }
 }

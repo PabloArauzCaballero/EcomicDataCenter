@@ -50,6 +50,9 @@ export class SubscriberPaymentModel extends Model<
   @Column({ field: 'reference_key', type: DataType.TEXT, allowNull: true })
   declare referenceKey: string | null;
 
+  @Column({ field: 'payment_method', type: DataType.TEXT, allowNull: true })
+  declare paymentMethod: string | null;
+
   @Column({ field: 'plan_code', type: DataType.TEXT, allowNull: true })
   declare planCode: string | null;
 

@@ -624,7 +624,7 @@ schemas["SubscriberAccountUpdateInput"] = obj({
     "taxId": {"type": "string", "maxLength": 40, "nullable": True},
     "organization": {"type": "string", "maxLength": 160, "nullable": True},
     "unlock": {"type": "boolean", "enum": [True], "description": "Clears the owner's sign-in lock and failure count."},
-    "reason": {"type": "string", "minLength": 3, "maxLength": 300, "description": "Why the plan or state changes; kept in the account history."},
+    "reason": {"type": "string", "minLength": 5, "maxLength": 300, "description": "Why the plan or state changes; kept in the account history. Required (400 without it) to change the status."},
 })
 schemas["SubscriberProfileInput"] = obj({
     "organization": {"type": "string", "maxLength": 160, "nullable": True},
@@ -647,13 +647,14 @@ schemas["SubscriberMemberInput"] = obj({
 }, ("email", "fullName", "maxMembers"))
 schemas["SubscriberPaymentInput"] = obj({
     "amountBob": {"type": "number", "exclusiveMinimum": True, "minimum": 0, "maximum": 9999999999.99},
-    "reference": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Bank or QR transaction number; unique, compared without case or spaces."},
-    "coversUntil": {"type": "string", "format": "date", "description": "Optional override of the covered day: not past, at most 13 months ahead. The core computes it from the plan otherwise."},
-    "confirmAmountMismatch": {"type": "boolean", "default": False, "description": "Required to record an amount that differs from the plan list price."},
-    "reason": {"type": "string", "minLength": 3, "maxLength": 300},
+    "reference": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Yape operation number. Compared as NFKC lowercase letters and digits only (spaces, hyphens and zero-width characters do not count) and at least 6 of them; held by one payment that has not been reversed, across all accounts."},
+    "method": {"type": "string", "enum": ["YAPE"], "default": "YAPE", "description": "How it was paid: Yape QR is the only way; any other value is a 400."},
+    "coversUntil": {"type": "string", "format": "date", "description": "Optional override of the covered day: not past, at most 13 months ahead, and only with a reason of 5 characters. The core computes it from the plan otherwise."},
+    "confirmAmountMismatch": {"type": "boolean", "default": False, "description": "Required to record an amount that differs from the plan list price (every plan has one: Analista 150/1500, Profesional 500/5000, Institucional 1500/15000 for month/year)."},
+    "reason": {"type": "string", "minLength": 5, "maxLength": 300},
 }, ("amountBob", "reference"))
 schemas["SubscriberPaymentVoidInput"] = obj({
-    "reason": {"type": "string", "minLength": 3, "maxLength": 300},
+    "reason": {"type": "string", "minLength": 5, "maxLength": 300},
 }, ("reason",))
 schemas["SubscriberTokenInput"] = obj({
     "purpose": {"type": "string", "enum": ["ACTIVATE", "RESET"]},
@@ -745,12 +746,12 @@ paths[f"{ADMIN_SUBS_PATH}/accounts/{{subscriberAccountId}}/members"] = {"get": w
 paths[f"{ADMIN_SUBS_PATH}/accounts/{{subscriberAccountId}}/payments"] = {
     "get": operation("listSubscriberPayments", "Payments of one account, newest first",
                      SUBS_TAG, SUBS_ADMIN, parameters=[SUBS_ACCOUNT_PARAM]),
-    "post": with_responses(with_status(operation("recordSubscriberPayment", "Record a payment; the core computes the period (one or twelve months from the later of paid_until and today in La Paz). A PENDING, TRIAL or ACTIVE account becomes ACTIVE, a SUSPENDED or CANCELLED one keeps its state and the answer carries a notice. 409 PAYMENT_REFERENCE_DUPLICATE for a reference already recorded; 422 PAYMENT_AMOUNT_MISMATCH unless confirmAmountMismatch",
+    "post": with_responses(with_status(operation("recordSubscriberPayment", "Record a payment; the core computes the period (one or twelve months from the later of paid_until and today in La Paz). A PENDING, TRIAL or ACTIVE account becomes ACTIVE, a SUSPENDED or CANCELLED one keeps its state and the answer carries a notice. 409 PAYMENT_REFERENCE_DUPLICATE (details existingPaymentId, existingSubscriberAccountId) for a reference a payment that stands already holds; 422 PAYMENT_AMOUNT_MISMATCH (details listPriceBob) unless confirmAmountMismatch",
                                   SUBS_TAG, SUBS_ADMIN, "SubscriberPaymentInput", [SUBS_ACCOUNT_PARAM]), "201", "Payment recorded"),
                            {"404": "Unknown account"}),
 }
 paths[f"{ADMIN_SUBS_PATH}/accounts/{{subscriberAccountId}}/payments/{{subscriberPaymentId}}/void"] = {"post": with_responses(with_status(operation(
-    "voidSubscriberPayment", "Reverse a payment with a linked negative ledger row and recompute paid_until and state from the ledger; 409 PAYMENT_ALREADY_VOIDED the second time",
+    "voidSubscriberPayment", "Reverse a payment with a linked negative ledger row and recompute paid_until and state from the ledger and free its reference. Only the latest payment that stands can be reversed: 409 PAYMENT_NOT_LATEST (details latestPaymentId) otherwise; 409 PAYMENT_ALREADY_VOIDED the second time; 409 PAYMENT_PREDATES_SNAPSHOT for a payment recorded before the ledger kept the previous state when nothing would remain",
     SUBS_TAG, SUBS_ADMIN, "SubscriberPaymentVoidInput",
     [SUBS_ACCOUNT_PARAM, {"name": "subscriberPaymentId", "in": "path", "required": True, "schema": UUID}]), "201", "Payment reversed"),
     {"404": "Unknown account or payment"})}
