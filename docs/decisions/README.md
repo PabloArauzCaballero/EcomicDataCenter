@@ -35,3 +35,4 @@ Los ADR son inmutables después de aceptarse. Una decisión nueva reemplaza a la
 | 0029 | Las personalidades públicas se investigan con cuentas corroboradas | Aceptado para piloto |
 | 0030 | Las ventas en vivo se leen como mercado, no como personas | Aceptado |
 | 0031 | Los videos de los vendedores son un catálogo aparte de los lives | Aceptado |
+| 0033 | Un «ya pagué» es un reclamo que una persona verifica | Aceptado |

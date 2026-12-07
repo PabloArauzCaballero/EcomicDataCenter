@@ -8,8 +8,10 @@ import { AdminIngestionController } from '../admin-ingestion.controller';
 import { AdminInquiriesController } from '../admin-inquiries.controller';
 import { AdminQualityController } from '../admin-quality.controller';
 import { AdminSeedsController } from '../admin-seeds.controller';
+import { AdminPaymentClaimsController } from '../admin-payment-claims.controller';
 import { AdminSubscriptionsController } from '../admin-subscriptions.controller';
 import { AdminController } from '../admin.controller';
+import { SitePaymentClaimsController } from '../site-payment-claims.controller';
 import { SiteSubscriberCredentialsController } from '../site-subscriber-credentials.controller';
 import { SiteSubscriberMembersController } from '../site-subscriber-members.controller';
 import { SiteSubscriberNoticesController } from '../site-subscriber-notices.controller';
@@ -25,7 +27,9 @@ const CONTROLLERS = [
   AdminAnalyticsController,
   AdminInquiriesController,
   AdminSubscriptionsController,
+  AdminPaymentClaimsController,
   SiteSubscriptionsController,
+  SitePaymentClaimsController,
   SiteSubscriberCredentialsController,
   SiteSubscriberMembersController,
   SiteSubscriberNoticesController,

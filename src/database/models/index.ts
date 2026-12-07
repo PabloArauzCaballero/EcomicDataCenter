@@ -68,6 +68,7 @@ export { SubscriberAccountEventModel } from './subscriber_account_event.model';
 export { SubscriberApiKeyModel } from './subscriber_api_key.model';
 export { SubscriberMemberModel } from './subscriber_member.model';
 export { SubscriberNoticeModel } from './subscriber_notice.model';
+export { SubscriberPaymentClaimModel } from './subscriber_payment_claim.model';
 export { SubscriberReferenceClaimModel } from './subscriber_reference_claim.model';
 export { SubscriberPaymentModel } from './subscriber_payment.model';
 export { SubscriberTokenModel } from './subscriber_token.model';

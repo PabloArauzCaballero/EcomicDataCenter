@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { QueryTypes, type Sequelize } from 'sequelize';
+import { QueryTypes, type Sequelize, type Transaction } from 'sequelize';
 import { BusinessRuleError, RequestValidationError } from '../../common/errors/application.error';
 import { WRITER_DATABASE } from '../../database/database.tokens';
 import {
@@ -70,6 +70,11 @@ export class SubscriberPaymentRepository {
    * is corrected with `voidPayment`, so the history of what was received stays
    * whole.
    *
+   * `inTransaction` lets a caller that must do something else atomically with the
+   * payment (verifying a payment claim) run this very logic, refusals included,
+   * inside its own transaction instead of a copy of it: the caller owns the
+   * commit and a refusal throws, rolling back whatever the caller had written.
+   *
    * Returns null when the account does not exist.
    */
   async recordPayment(
@@ -77,8 +82,9 @@ export class SubscriberPaymentRepository {
     payment: Payment,
     recordedBy: string,
     now: Date = new Date(),
+    inTransaction?: Transaction,
   ): Promise<RecordedPayment | null> {
-    return this.writer.transaction(async (transaction) => {
+    const record = async (transaction: Transaction): Promise<RecordedPayment | null> => {
       const account = await lockAccount(this.writer, subscriberAccountId, transaction);
       if (!account) return null;
 
@@ -186,7 +192,8 @@ export class SubscriberPaymentRepository {
         account: after,
         accountNotReactivated: !paymentActivates(account.status),
       };
-    });
+    };
+    return inTransaction ? record(inTransaction) : this.writer.transaction(record);
   }
 
   /**

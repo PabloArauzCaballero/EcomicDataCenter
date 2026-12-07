@@ -659,6 +659,29 @@ schemas["SubscriberPaymentVoidInput"] = obj({
 schemas["SubscriberTokenInput"] = obj({
     "purpose": {"type": "string", "enum": ["ACTIVATE", "RESET"]},
 }, ("purpose",))
+schemas["PaymentClaimInput"] = obj({
+    "orderCode": {"type": "string", "maxLength": 40, "example": "DB-7K2M-9QXA", "description": "The order code that went on the Yape transfer. Normalised to DB-XXXX-XXXX in capitals (lowercase, spaces and missing hyphens are forgiven, the site's alphabet is not: no 0, 1, I, L, O or U)."},
+    "planCode": {"type": "string", "enum": SUBS_PLANS},
+    "billingPeriod": {"type": "string", "enum": SUBS_PERIODS},
+    "operationNumber": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Yape operation number as the customer typed it: letters, digits, spaces and . _ / # - only; 6 to 32 letters or digits once normalised (the ledger's own normalisation) and at least 3 different ones. No proof image is accepted: the number is the proof."},
+    "paidAt": {"type": "string", "format": "date-time", "nullable": True, "description": "Approximate moment of the payment, with offset: not in the future, not older than 45 days."},
+    "amountBob": {"type": "number", "nullable": True, "description": "Optional. If sent it must be the list price of the plan and period (422 CLAIM_AMOUNT_MISMATCH otherwise); the core stores its own list price whatever is sent."},
+    "subscriberAccountId": {**UUID, "nullable": True, "description": "The account of the customer when the site has one signed in; null when the order exists before the account."},
+    "serviceInquiryId": {**UUID, "nullable": True, "description": "The inquiry (order) the code belongs to, when the site knows it."},
+}, ("orderCode", "planCode", "billingPeriod", "operationNumber"))
+schemas["PaymentClaimVerificationInput"] = obj({
+    "reference": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Defaults to the claim's operation number. Same rules as POST /accounts/{id}/payments (6 or more letters or digits once normalised; held by one payment that stands)."},
+    "amountBob": {"type": "number", "exclusiveMinimum": True, "minimum": 0, "maximum": 9999999999.99, "description": "Defaults to the claim's list price. Anything else needs confirmAmountMismatch."},
+    "method": {"type": "string", "enum": ["YAPE"], "default": "YAPE"},
+    "coversUntil": {"type": "string", "format": "date", "description": "Optional override of the covered day, with a reason, as in POST /accounts/{id}/payments."},
+    "confirmAmountMismatch": {"type": "boolean", "default": False},
+    "reason": {"type": "string", "minLength": 5, "maxLength": 300, "description": "Required with coversUntil. Without an override the core writes 'Pago reclamado por el cliente (reclamo <id>)' when it is absent."},
+    "note": {"type": "string", "minLength": 1, "maxLength": 300, "description": "Kept on the claim."},
+    "subscriberAccountId": {**UUID, "description": "Only for a claim that names no account yet; 409 CLAIM_ACCOUNT_MISMATCH if the claim already has another."},
+})
+schemas["PaymentClaimRejectionInput"] = obj({
+    "reason": {"type": "string", "minLength": 5, "maxLength": 300},
+}, ("reason",))
 
 SITE_SUBS_PATH = f"{API}/site/subscriptions"
 SUBS_MEMBER_PARAM = {"name": "memberId", "in": "path", "required": True, "schema": UUID}
@@ -723,7 +746,20 @@ paths[f"{SITE_SUBS_PATH}/api-keys/verify"] = {"post": operation(
     "verifySubscriberApiKey", "Resolve an API key by its SHA-256 and meter the call; 404 if unknown or revoked",
     SUBS_TAG, SITE_SUBS, "SubscriberKeyVerificationInput")}
 
+paths[f"{SITE_SUBS_PATH}/claims"] = {
+    "post": with_responses(with_status(operation(
+        "filePaymentClaim", "File a «ya pagué» claim for an order. It is a claim, never a payment: no account, paid_until or plan changes. 409 CLAIM_ALREADY_OPEN (details claimId, sameOperationNumber) when the order already has one waiting; 422 CLAIM_AMOUNT_MISMATCH (details listPriceBob); 429 CLAIM_LIMIT_REACHED (details limit: ACCOUNT_OPEN_LIMIT, ORDER_DAILY_LIMIT or QUEUE_FULL); 404 for an unknown account or inquiry. An operation number that a payment that stands or another claim already holds is accepted and flagged for the operator, not refused",
+        SUBS_TAG, SITE_SUBS, "PaymentClaimInput"), "201", "Claim filed OPEN"), {"404": "Unknown account or inquiry"}),
+    "get": operation(
+        "getPaymentClaimStatus", "State of the latest claim of an order (orderCode, optional subscriberAccountId), or claim: null when it has none; the operation number only by its last 4 characters, no e-mail",
+        SUBS_TAG, SITE_SUBS, parameters=[
+            {"name": "orderCode", "in": "query", "required": True, "schema": {"type": "string", "maxLength": 40}},
+            {"name": "subscriberAccountId", "in": "query", "schema": UUID},
+        ]),
+}
+
 ADMIN_SUBS_PATH = f"{API}/admin/subscriptions"
+SUBS_CLAIM_PARAM = {"name": "claimId", "in": "path", "required": True, "schema": UUID}
 paths[f"{ADMIN_SUBS_PATH}/accounts"] = {
     "get": operation("listSubscriberAccounts", "Subscribers, newest first, with this month's usage",
                      SUBS_TAG, SUBS_ADMIN, parameters=[
@@ -761,6 +797,24 @@ paths[f"{ADMIN_SUBS_PATH}/accounts/{{subscriberAccountId}}/events"] = {"get": wi
 paths[f"{ADMIN_SUBS_PATH}/accounts/{{subscriberAccountId}}/tokens"] = {"post": with_status(operation(
     "issueSubscriberToken", "Issue a one-time activation or reset token, answered once; earlier unused ones of the same purpose stop working",
     SUBS_TAG, SUBS_ADMIN, "SubscriberTokenInput", [SUBS_ACCOUNT_PARAM]), "201", "Token issued")}
+paths[f"{ADMIN_SUBS_PATH}/claims"] = {"get": operation(
+    "listPaymentClaims", "Payment claims with counts by state and a total for the filter: the OPEN queue oldest first (the default), the resolved ones newest first; orderCode alone lists every state of that order; keyset pagination (nextCursor)",
+    SUBS_TAG, SUBS_ADMIN, parameters=[
+        {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["OPEN", "VERIFIED", "REJECTED"]}},
+        {"name": "orderCode", "in": "query", "schema": {"type": "string", "maxLength": 40}},
+        {"name": "pageSize", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 50}},
+        {"name": "cursor", "in": "query", "schema": {"type": "string", "maxLength": 512}},
+    ])}
+paths[f"{ADMIN_SUBS_PATH}/claims/{{claimId}}"] = {"get": with_responses(operation(
+    "getPaymentClaim", "One claim with its account, its duplicate flags (duplicate.isDuplicate, ofPaymentId, ofClaimId, heldByPaymentId, sameOperationClaims) and whether the account has the claim's plan",
+    SUBS_TAG, SUBS_ADMIN, parameters=[SUBS_CLAIM_PARAM]), {"404": "Unknown claim"})}
+paths[f"{ADMIN_SUBS_PATH}/claims/{{claimId}}/verify"] = {"post": with_responses(with_status(operation(
+    "verifyPaymentClaim", "Verify a claim after checking the transfer in the Yape app: records the payment with the same logic as POST /accounts/{id}/payments and marks the claim VERIFIED with its paymentId, in one transaction. Every refusal of the payment propagates (409 PAYMENT_REFERENCE_DUPLICATE, 422 PAYMENT_AMOUNT_MISMATCH, 400 coversUntil) and leaves the claim OPEN. 409 CLAIM_NOT_OPEN when it was resolved; 409 CLAIM_PLAN_MISMATCH when the account has another plan or period; 422 CLAIM_ACCOUNT_REQUIRED when the claim names no account and subscriberAccountId is not sent; 409 CLAIM_ACCOUNT_MISMATCH",
+    SUBS_TAG, SUBS_ADMIN, "PaymentClaimVerificationInput", [SUBS_CLAIM_PARAM]), "201", "Claim verified and payment recorded"),
+    {"404": "Unknown claim or account"})}
+paths[f"{ADMIN_SUBS_PATH}/claims/{{claimId}}/reject"] = {"post": with_responses(operation(
+    "rejectPaymentClaim", "Reject an OPEN claim with a reason of 5 characters at least; nothing is recorded in the ledger. 409 CLAIM_NOT_OPEN when it was resolved",
+    SUBS_TAG, SUBS_ADMIN, "PaymentClaimRejectionInput", [SUBS_CLAIM_PARAM]), {"404": "Unknown claim"})}
 paths[f"{API}/admin/seeds/packages"] = {"get": operation(
     "listSeedPackages", "Seed manifest next to the ledger of what was applied",
     "Administration", SEED_READERS)}
