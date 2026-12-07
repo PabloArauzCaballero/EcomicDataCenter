@@ -55,9 +55,9 @@ export function orderCodeNumber(index: number): string {
   return `DB-2222-${'23456789ABCDEFGHJKMNPQRSTUVWXYZ'.charAt(index)}222`;
 }
 
-/** The nth operation number that passes the format rules. */
+/** The nth operation number that passes the format rules (at least 5 different digits). */
 export const operationNumberNumber = (index: number): string =>
-  `7000${String(index).padStart(4, '0')}`;
+  `4815${String(index).padStart(4, '0')}`;
 
 /** Opens an inquiry (an order that exists before its account) as the table owner; returns its id. */
 export async function openInquiry(database: Sequelize, suffix: string): Promise<string> {
