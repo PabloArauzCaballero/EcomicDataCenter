@@ -3,7 +3,7 @@
 ## Convenciones
 
 - Base: `/api/v1`.
-- Autenticación: bearer JWT RS256 validado por JWKS, `issuer` y `audience`; `AUTH_MODE=disabled` solo arranca con `NODE_ENV=development|test` y `ALLOW_INSECURE_AUTH_FOR_LOCAL=true` (el valor por defecto es `jwks`); la clave del colector alojado solo vale en las cuatro rutas de ingesta (ADR 0016, addendum). Valores exactos de `AUTH_*` y contrato de invitar miembro: `docs/runbooks/core-auth-and-site-contract.md`.
+- Autenticación: bearer JWT RS256 validado por JWKS, `issuer` y `audience`; `AUTH_MODE=disabled` solo arranca con `NODE_ENV=development|test` y `ALLOW_INSECURE_AUTH_FOR_LOCAL=true` (el valor por defecto es `jwks`); la clave del colector alojado solo vale en las cuatro rutas de ingesta (ADR 0016, addendum). Valores exactos de `AUTH_*`: `docs/runbooks/core-auth-and-site-contract.md`; contrato de invitar miembro: `docs/runbooks/subscriber-account-contract.md`.
 - Roles: `DATA_OFFICER`, `ANALYST`, `METHODOLOGY_STEWARD`.
 - Errores: sobre común `{ error: { code, message, details? }, requestId }`.
 - Paginación: `page` desde 1 y `pageSize` máximo 200.
