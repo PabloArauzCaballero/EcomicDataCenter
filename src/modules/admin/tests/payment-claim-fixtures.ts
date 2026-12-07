@@ -1,4 +1,6 @@
 import { PaymentClaimReadRepository } from '../payment-claim-read.repository';
+import { PaymentClaimRepository } from '../payment-claim.repository';
+import { claimCreationSchema } from '../payment-claim.schemas';
 import { PaymentClaimResolutionService } from '../payment-claim-resolution.service';
 import type { ClaimRow } from '../payment-claim-row';
 import type { SubscriberPaymentRepository } from '../subscriber-payment.repository';
@@ -50,7 +52,13 @@ export function claimRow(over: Partial<ClaimRow> = {}): ClaimRow {
 
 interface FilingState {
   /** An OPEN claim the order already has. */
-  readonly open?: { id: string; key: string; claimed_at: Date };
+  readonly open?: {
+    id: string;
+    key: string;
+    claimed_at: Date;
+    account_id: string | null;
+    inquiry_id: string | null;
+  };
   /** Another claim wins the insert race: the insert answers nothing, then the open claim appears. */
   readonly loseTheRace?: boolean;
   readonly counts?: {
@@ -79,7 +87,15 @@ export function filingWriter(state: FilingState = {}) {
     if (sql.includes("WHERE order_code = :orderCode AND status = 'OPEN'")) {
       if (state.open) return [state.open];
       if (state.loseTheRace && inserted) {
-        return [{ id: CLAIM_ID, key: 'other00001', claimed_at: CLAIMED_AT }];
+        return [
+          {
+            id: CLAIM_ID,
+            key: 'other00001',
+            claimed_at: CLAIMED_AT,
+            account_id: ACCOUNT_ID,
+            inquiry_id: null,
+          },
+        ];
       }
       return [];
     }
@@ -147,4 +163,19 @@ export function service({ claim = claimRow(), account = ACCOUNT, ledger = 'recor
     new PaymentClaimReadRepository(writer),
   );
   return { resolution, calls, recordPayment };
+}
+
+/** A claim as the site files it, parsed by the schema exactly as the route does; anchored to `ACCOUNT_ID`. */
+export const filingInput = (over: Record<string, unknown> = {}) =>
+  claimCreationSchema.parse({
+    orderCode: ORDER,
+    planCode: 'analista',
+    billingPeriod: 'MONTHLY',
+    operationNumber: '1234 5678',
+    subscriberAccountId: ACCOUNT_ID,
+    ...over,
+  });
+
+export function repositoryOver(writer: ReturnType<typeof filingWriter>['writer']) {
+  return new PaymentClaimRepository(writer, new PaymentClaimReadRepository(writer));
 }

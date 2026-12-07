@@ -749,13 +749,14 @@ paths[f"{SITE_SUBS_PATH}/api-keys/verify"] = {"post": operation(
 
 paths[f"{SITE_SUBS_PATH}/claims"] = {
     "post": with_responses(with_status(operation(
-        "filePaymentClaim", "File a «ya pagué» claim for an order. It is a claim, never a payment: no account, paid_until or plan changes. 409 CLAIM_ALREADY_OPEN (details claimId, sameOperationNumber) when the order already has one waiting; 422 CLAIM_AMOUNT_MISMATCH (details listPriceBob); 429 CLAIM_LIMIT_REACHED (details limit: ORDER_DAILY_LIMIT, ACCOUNT_OPEN_LIMIT, or for a claim without an account INQUIRY_OPEN_LIMIT, ORIGIN_OPEN_LIMIT or NO_ACCOUNT_BUCKET_FULL; a claim with an account is never blocked by the bucket without one); 404 for an unknown account or inquiry. An operation number that a payment that stands or another claim already holds is accepted and flagged for the operator, not refused",
+        "filePaymentClaim", "File a «ya pagué» claim for an order. It is a claim, never a payment: no account, paid_until or plan changes. 409 CLAIM_ALREADY_OPEN when the order already has one waiting (details claimId, claimedAt, sameOperationNumber only for the proven owner of that claim, the same account or the same inquiry; a bare identical 409 for anybody else); 422 CLAIM_AMOUNT_MISMATCH (details listPriceBob); 429 CLAIM_LIMIT_REACHED (details limit: ORDER_DAILY_LIMIT, ACCOUNT_OPEN_LIMIT, or for a claim without an account INQUIRY_OPEN_LIMIT, ORIGIN_OPEN_LIMIT or NO_ACCOUNT_BUCKET_FULL; a claim with an account is never blocked by the bucket without one); 404 for an unknown account or inquiry. An operation number that a payment that stands or another claim already holds is accepted and flagged for the operator, not refused",
         SUBS_TAG, SITE_SUBS, "PaymentClaimInput"), "201", "Claim filed OPEN"), {"404": "Unknown account or inquiry"}),
     "get": operation(
-        "getPaymentClaimStatus", "State of the latest claim of an order (orderCode, optional subscriberAccountId), or claim: null when it has none; the operation number only by its last 4 characters, no e-mail",
+        "getPaymentClaimStatus", "State of the latest claim of an order that is the caller's own (orderCode, optional subscriberAccountId: a claim of an account is returned only to a query naming that account, one without an account only to a query naming the inquiry it is anchored to; neither: null), or claim: null when it has none or is not theirs, the same answer for both; the operation number only by its last 4 characters, no e-mail",
         SUBS_TAG, SITE_SUBS, parameters=[
             {"name": "orderCode", "in": "query", "required": True, "schema": {"type": "string", "maxLength": 40}},
             {"name": "subscriberAccountId", "in": "query", "schema": UUID},
+            {"name": "serviceInquiryId", "in": "query", "schema": UUID, "description": "For a claim without an account: the inquiry it is anchored to, which the site verified belongs to the order code. The order code alone proves nothing (claim: null)."},
         ]),
 }
 

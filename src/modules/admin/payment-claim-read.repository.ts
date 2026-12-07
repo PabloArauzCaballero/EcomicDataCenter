@@ -7,6 +7,12 @@ import { CLAIM_SELECT, type ClaimRow } from './payment-claim-row';
 import type { ClaimStatus } from './payment-claim-rules';
 import type { ClaimListQuery } from './payment-claim.schemas';
 
+/** Who is asking: the account they prove, or else the inquiry their claim is anchored to. */
+export interface ClaimOwner {
+  readonly subscriberAccountId?: string | undefined;
+  readonly serviceInquiryId?: string | undefined;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 /** Reads of the payment claims: what the site sees of its own, and the operator's queue. */
@@ -15,22 +21,32 @@ export class PaymentClaimReadRepository {
   constructor(@Inject(WRITER_DATABASE) private readonly writer: Sequelize) {}
 
   /**
-   * The latest claim of an order (any state), or of that order and account when
-   * the site names one; null when there is none, which is not an error: it is
-   * the state of an order nobody has claimed yet.
+   * The latest claim of an order (any state) that is the caller's own, or null.
+   *
+   * Ownership is proved by the caller and decided here, never assumed: a claim
+   * of an account is returned only to a query that names that account; a claim
+   * without an account only to a query that names the inquiry it is anchored to
+   * (`serviceInquiryId`, which the site verifies server-side against the order
+   * code before asking). A query that names neither gets null without touching
+   * the database, and every other case (no such order, somebody else's claim, a
+   * different inquiry) answers the same null, so the answer never tells «it is
+   * not yours» from «there is none». The order code alone proves nothing.
    */
-  async latestForOrder(orderCode: string, subscriberAccountId?: string): Promise<ClaimRow | null> {
+  async latestForOrder(orderCode: string, owner: ClaimOwner = {}): Promise<ClaimRow | null> {
+    const account = owner.subscriberAccountId ?? null;
+    const inquiry = account === null ? (owner.serviceInquiryId ?? null) : null;
+    if (account === null && inquiry === null) return null;
     const rows = await this.writer.query<ClaimRow>(
       `${CLAIM_SELECT}
         WHERE c.order_code = :orderCode
-          AND (CAST(:subscriberAccountId AS uuid) IS NULL
-               OR c.subscriber_account_id = CAST(:subscriberAccountId AS uuid))
+          AND ((CAST(:account AS uuid) IS NOT NULL
+                AND c.subscriber_account_id = CAST(:account AS uuid))
+            OR (CAST(:inquiry AS uuid) IS NOT NULL
+                AND c.subscriber_account_id IS NULL
+                AND c.service_inquiry_id = CAST(:inquiry AS uuid)))
         ORDER BY c.claimed_at DESC, c.subscriber_payment_claim_id DESC
         LIMIT 1`,
-      {
-        type: QueryTypes.SELECT,
-        replacements: { orderCode, subscriberAccountId: subscriberAccountId ?? null },
-      },
+      { type: QueryTypes.SELECT, replacements: { orderCode, account, inquiry } },
     );
     return rows[0] ?? null;
   }

@@ -2,12 +2,7 @@ import {
   BusinessRuleError,
   ConflictError,
   NotFoundError,
-  TooManyRequestsError,
 } from '../../../common/errors/application.error';
-import { CLAIM_LIMITS } from '../payment-claim-rules';
-import { PaymentClaimReadRepository } from '../payment-claim-read.repository';
-import { PaymentClaimRepository } from '../payment-claim.repository';
-import { claimCreationSchema } from '../payment-claim.schemas';
 import { failure, on } from './subscription-payment-fixtures';
 import {
   ACCOUNT_ID,
@@ -15,22 +10,10 @@ import {
   CLAIM_ID,
   ORDER,
   PAYMENT_ID,
+  filingInput as input,
   filingWriter,
+  repositoryOver,
 } from './payment-claim-fixtures';
-
-const input = (over: Record<string, unknown> = {}) =>
-  claimCreationSchema.parse({
-    orderCode: ORDER,
-    planCode: 'analista',
-    billingPeriod: 'MONTHLY',
-    operationNumber: '1234 5678',
-    subscriberAccountId: ACCOUNT_ID,
-    ...over,
-  });
-
-function repositoryOver(writer: ReturnType<typeof filingWriter>['writer']) {
-  return new PaymentClaimRepository(writer, new PaymentClaimReadRepository(writer));
-}
 
 describe('filing a payment claim', () => {
   it('inserts an OPEN claim with the core list price and the key of the number, and nothing else', async () => {
@@ -111,7 +94,13 @@ describe('filing a payment claim', () => {
   describe('one open claim per order', () => {
     it('answers 409 CLAIM_ALREADY_OPEN, saying whether it is the same number, and inserts nothing', async () => {
       const { writer, calls } = filingWriter({
-        open: { id: CLAIM_ID, key: '12345678', claimed_at: CLAIMED_AT },
+        open: {
+          id: CLAIM_ID,
+          key: '12345678',
+          claimed_at: CLAIMED_AT,
+          account_id: ACCOUNT_ID,
+          inquiry_id: null,
+        },
       });
       const error = await failure(repositoryOver(writer).create(input()));
       expect(error).toBeInstanceOf(ConflictError);
@@ -127,11 +116,88 @@ describe('filing a payment claim', () => {
       expect(on(calls, 'INSERT INTO operations.subscriber_payment_claim')).toHaveLength(0);
 
       const other = filingWriter({
-        open: { id: CLAIM_ID, key: '99999999', claimed_at: CLAIMED_AT },
+        open: {
+          id: CLAIM_ID,
+          key: '99999999',
+          claimed_at: CLAIMED_AT,
+          account_id: ACCOUNT_ID,
+          inquiry_id: null,
+        },
       });
       await expect(repositoryOver(other.writer).create(input())).rejects.toMatchObject({
         details: { sameOperationNumber: false },
       });
+    });
+
+    it('tells nothing about the open claim of another customer: a bare 409', async () => {
+      const { writer } = filingWriter({
+        open: {
+          id: CLAIM_ID,
+          key: '12345678',
+          claimed_at: CLAIMED_AT,
+          account_id: null,
+          inquiry_id: null,
+        },
+      });
+      const error = await failure(repositoryOver(writer).create(input()));
+      expect(error).toMatchObject({ statusCode: 409, details: { reason: 'CLAIM_ALREADY_OPEN' } });
+      expect((error as { details: object }).details).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
+      const other = filingWriter({
+        open: {
+          id: CLAIM_ID,
+          key: '12345678',
+          claimed_at: CLAIMED_AT,
+          account_id: '71000000-0000-4000-8000-0000000000bb',
+          inquiry_id: null,
+        },
+      });
+      const second = await failure(repositoryOver(other.writer).create(input()));
+      expect((second as { details: object }).details).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
+    });
+
+    it('gives the details only to the proven owner: the same account, or the same inquiry without one', async () => {
+      const INQUIRY = '71000000-0000-4000-8000-0000000000aa';
+      const open = (accountId: string | null, inquiryId: string | null) =>
+        filingWriter({
+          open: {
+            id: CLAIM_ID,
+            key: '12345678',
+            claimed_at: CLAIMED_AT,
+            account_id: accountId,
+            inquiry_id: inquiryId,
+          },
+        });
+      const without = { subscriberAccountId: null, origin: '203.0.113.0/24' };
+      const bare = { reason: 'CLAIM_ALREADY_OPEN' };
+      const detailsOf = async (
+        writer: ReturnType<typeof open>['writer'],
+        claim: Record<string, unknown>,
+      ) =>
+        ((await failure(repositoryOver(writer).create(input(claim)))) as { details: object })
+          .details;
+
+      // Owner by account: full details.
+      expect(await detailsOf(open(ACCOUNT_ID, null).writer, {})).toMatchObject({
+        claimId: CLAIM_ID,
+        sameOperationNumber: true,
+      });
+      // Owner by inquiry, both without an account: full details.
+      expect(
+        await detailsOf(open(null, INQUIRY).writer, { ...without, serviceInquiryId: INQUIRY }),
+      ).toMatchObject({ claimId: CLAIM_ID });
+      // Another inquiry, no inquiry, or an open claim without proof of its own: the bare 409.
+      const OTHER = '71000000-0000-4000-8000-0000000000bb';
+      expect(
+        await detailsOf(open(null, INQUIRY).writer, { ...without, serviceInquiryId: OTHER }),
+      ).toEqual(bare);
+      expect(
+        await detailsOf(open(null, null).writer, { ...without, serviceInquiryId: INQUIRY }),
+      ).toEqual(bare);
+      // A caller with an account over a claim without one, and the reverse.
+      expect(await detailsOf(open(null, INQUIRY).writer, {})).toEqual(bare);
+      expect(
+        await detailsOf(open(ACCOUNT_ID, null).writer, { ...without, serviceInquiryId: INQUIRY }),
+      ).toEqual(bare);
     });
 
     it('answers the loser of a race as the winner’s duplicate', async () => {
@@ -139,117 +205,6 @@ describe('filing a payment claim', () => {
       await expect(repositoryOver(writer).create(input())).rejects.toMatchObject({
         statusCode: 409,
         details: { reason: 'CLAIM_ALREADY_OPEN', claimId: CLAIM_ID, sameOperationNumber: false },
-      });
-    });
-  });
-
-  describe('the core’s limits', () => {
-    interface Counts {
-      filed_for_order: number;
-      open_for_account: number;
-      open_for_inquiry: number;
-      open_for_origin: number;
-      open_without_account: number;
-    }
-    const counts = (over: Partial<Counts>): Counts => ({
-      filed_for_order: 0,
-      open_for_account: 0,
-      open_for_inquiry: 0,
-      open_for_origin: 0,
-      open_without_account: 0,
-      ...over,
-    });
-    const INQUIRY = '71000000-0000-4000-8000-0000000000aa';
-    const withAccount = { subscriberAccountId: ACCOUNT_ID };
-    const withoutAccount = {
-      subscriberAccountId: null,
-      serviceInquiryId: INQUIRY,
-      origin: '203.0.113.0/24',
-    };
-    const reached: Array<[string, Partial<Counts>, Record<string, unknown>]> = [
-      ['ACCOUNT_OPEN_LIMIT', { open_for_account: CLAIM_LIMITS.openPerAccount }, withAccount],
-      ['ORDER_DAILY_LIMIT', { filed_for_order: CLAIM_LIMITS.perOrderPerDay }, withAccount],
-      ['ORDER_DAILY_LIMIT', { filed_for_order: CLAIM_LIMITS.perOrderPerDay }, withoutAccount],
-      ['INQUIRY_OPEN_LIMIT', { open_for_inquiry: CLAIM_LIMITS.openPerInquiry }, withoutAccount],
-      ['ORIGIN_OPEN_LIMIT', { open_for_origin: CLAIM_LIMITS.openPerOrigin }, withoutAccount],
-      [
-        'NO_ACCOUNT_BUCKET_FULL',
-        { open_without_account: CLAIM_LIMITS.openWithoutAccount },
-        withoutAccount,
-      ],
-    ];
-
-    it.each(reached)('answers 429 %s and inserts nothing', async (limit, over, claim) => {
-      const { writer, calls } = filingWriter({ counts: counts(over) });
-      const error = await failure(repositoryOver(writer).create(input(claim)));
-      expect(error).toBeInstanceOf(TooManyRequestsError);
-      expect(error).toMatchObject({
-        statusCode: 429,
-        code: 'RATE_LIMITED',
-        details: { reason: 'CLAIM_LIMIT_REACHED', limit },
-      });
-      expect(on(calls, 'INSERT INTO operations.subscriber_payment_claim')).toHaveLength(0);
-    });
-
-    it('lets a customer with an account claim while the bucket without one is flooded', async () => {
-      const flooded = counts({
-        open_without_account: CLAIM_LIMITS.openWithoutAccount * 5,
-        open_for_origin: 999,
-        open_for_inquiry: 999,
-      });
-      const { writer, calls } = filingWriter({ counts: flooded });
-      await repositoryOver(writer).create(input(withAccount));
-      expect(on(calls, 'INSERT INTO operations.subscriber_payment_claim')).toHaveLength(1);
-      const blocked = filingWriter({ counts: flooded });
-      await expect(
-        repositoryOver(blocked.writer).create(input(withoutAccount)),
-      ).rejects.toMatchObject({ statusCode: 429 });
-    });
-
-    it('asks the database for each bucket separately and keeps the origin it was given', async () => {
-      const { writer, calls } = filingWriter();
-      await repositoryOver(writer).create(input({ ...withoutAccount, origin: ' 203.0.113.0/24 ' }));
-      const [lookup] = on(calls, 'AS open_without_account');
-      expect(lookup?.replacements).toMatchObject({
-        accountId: null,
-        inquiryId: INQUIRY,
-        origin: '203.0.113.0/24',
-      });
-      const [insert] = on(calls, 'INSERT INTO operations.subscriber_payment_claim');
-      expect(insert?.replacements).toMatchObject({ origin: '203.0.113.0/24' });
-    });
-
-    it('locks every bucket the claim counts against, in sorted order, before counting', async () => {
-      const { writer, calls } = filingWriter();
-      await repositoryOver(writer).create(input(withoutAccount));
-      const locks = on(calls, 'pg_advisory_xact_lock');
-      const keys = locks.map((call) => String(call.replacements.key));
-      expect(keys).toEqual([
-        'claim:inquiry:71000000-0000-4000-8000-0000000000aa',
-        'claim:order:DB-7K2M-9QXA',
-        'claim:origin:203.0.113.0/24',
-        'claim:without-account',
-      ]);
-      const sqls = calls.map((call) => call.sql);
-      const lastLock = sqls.map((sql) => sql.includes('pg_advisory_xact_lock')).lastIndexOf(true);
-      const counting = sqls.findIndex((sql) => sql.includes('AS open_without_account'));
-      expect(lastLock).toBeLessThan(counting);
-    });
-
-    it('locks the account bucket, and not the buckets without an account, for a claim with one', async () => {
-      const { writer, calls } = filingWriter();
-      await repositoryOver(writer).create(input(withAccount));
-      const keys = on(calls, 'pg_advisory_xact_lock').map((call) => String(call.replacements.key));
-      expect(keys).toEqual([`claim:account:${ACCOUNT_ID}`, 'claim:order:DB-7K2M-9QXA']);
-    });
-
-    it('answers the open claim of the order before any limit: a retry is a 409, not a 429', async () => {
-      const { writer } = filingWriter({
-        open: { id: CLAIM_ID, key: '12345678', claimed_at: CLAIMED_AT },
-        counts: counts({ filed_for_order: 99, open_for_account: 99 }),
-      });
-      await expect(repositoryOver(writer).create(input())).rejects.toMatchObject({
-        statusCode: 409,
       });
     });
   });

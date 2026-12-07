@@ -2,12 +2,12 @@ import { Inject, Injectable } from '@nestjs/common';
 import { QueryTypes, type Sequelize, type Transaction } from 'sequelize';
 import {
   BusinessRuleError,
-  ConflictError,
   NotFoundError,
   TooManyRequestsError,
 } from '../../common/errors/application.error';
 import { WRITER_DATABASE } from '../../database/database.tokens';
 import type { ClaimRow } from './payment-claim-row';
+import { alreadyOpenError, type OpenClaim } from './payment-claim-conflict';
 import { PaymentClaimReadRepository } from './payment-claim-read.repository';
 import {
   CLAIM_LIMITS,
@@ -70,7 +70,7 @@ export class PaymentClaimRepository {
       await this.assertReferencedRowsExist(transaction, claim);
       await this.lockBuckets(transaction, claim);
       const open = await this.openClaimOf(transaction, claim.orderCode);
-      if (open) throw this.alreadyOpen(open, key);
+      if (open) throw alreadyOpenError(open, key, claim);
       await this.assertWithinLimits(transaction, claim);
       const evidence = await this.duplicateEvidence(transaction, key);
       const inserted = await this.writer.query<{ id: string }>(
@@ -109,7 +109,7 @@ export class PaymentClaimRepository {
       if (!created) {
         // Lost a race with another filing of the same order: answer as its duplicate.
         const winner = await this.openClaimOf(transaction, claim.orderCode);
-        throw this.alreadyOpen(winner, key);
+        throw alreadyOpenError(winner, key, claim);
       }
       return created.id;
     });
@@ -144,27 +144,31 @@ export class PaymentClaimRepository {
   private async openClaimOf(
     transaction: Transaction,
     orderCode: string,
-  ): Promise<{ id: string; key: string; claimedAt: Date } | null> {
-    const rows = await this.writer.query<{ id: string; key: string; claimed_at: Date }>(
-      `SELECT subscriber_payment_claim_id::text AS id, operation_key AS key, claimed_at
+  ): Promise<OpenClaim | null> {
+    const rows = await this.writer.query<{
+      id: string;
+      key: string;
+      claimed_at: Date;
+      account_id: string | null;
+      inquiry_id: string | null;
+    }>(
+      `SELECT subscriber_payment_claim_id::text AS id, operation_key AS key, claimed_at,
+              subscriber_account_id::text AS account_id,
+              service_inquiry_id::text AS inquiry_id
          FROM operations.subscriber_payment_claim
         WHERE order_code = :orderCode AND status = 'OPEN'`,
       { type: QueryTypes.SELECT, transaction, replacements: { orderCode } },
     );
     const row = rows[0];
-    return row ? { id: row.id, key: row.key, claimedAt: row.claimed_at } : null;
-  }
-
-  private alreadyOpen(
-    open: { id: string; key: string; claimedAt: Date } | null,
-    key: string,
-  ): ConflictError {
-    return new ConflictError('This order already has a payment claim waiting for verification', {
-      reason: 'CLAIM_ALREADY_OPEN',
-      claimId: open?.id ?? null,
-      claimedAt: open ? open.claimedAt.toISOString() : null,
-      sameOperationNumber: open ? open.key === key : null,
-    });
+    return row
+      ? {
+          id: row.id,
+          key: row.key,
+          claimedAt: row.claimed_at,
+          accountId: row.account_id,
+          inquiryId: row.inquiry_id,
+        }
+      : null;
   }
 
   /**

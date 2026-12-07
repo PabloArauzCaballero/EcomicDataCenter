@@ -1,4 +1,4 @@
-name: verify-claims-integration
+name: verify-claims-integration-2
 
 on:
   workflow_dispatch:
@@ -21,7 +21,7 @@ concurrency:
 jobs:
   quality:
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 120
     services:
       postgres:
         image: postgres:17.5-alpine
@@ -164,10 +164,21 @@ jobs:
         id: privileges
         continue-on-error: true
         run: sh scripts/verify_database_privileges.sh
+      # Integracion va ANTES de la siembra completa para que una siembra lenta no la deje
+      # sin correr. Necesita los catalogos base (p. ej. las dimensiones de calidad que
+      # carga `core-catalogues`), que el boot siembra siempre y cuestan segundos:
+      # `SEED_ONLY` con un paquete de quince filas los carga sin esperar al corpus grande.
+      - name: Seed core catalogues for integration tests
+        id: seeds-core
+        continue-on-error: true
+        timeout-minutes: 5
+        run: SEED_ONLY=bank-virtual-assets yarn db:seed:boot
       - name: Run integration tests against PostgreSQL
+        id: integration
+        timeout-minutes: 15
         env:
           INTEGRATION_DATABASE_URL: postgresql://observatory_migrator:migrator@127.0.0.1:5432/observatorio_economico
-        run: yarn test:integration --testPathPatterns 'subscriber-|payment-claims'
+        run: yarn test:integration
       - name: Enforce static gates
         if: >-
           always() && (
@@ -175,10 +186,16 @@ jobs:
           steps.lint.outcome == 'failure' ||
           steps.typecheck.outcome == 'failure' ||
           steps.static-gates.outcome == 'failure' ||
-          steps.privileges.outcome == 'failure')
+          steps.privileges.outcome == 'failure' ||
+          steps.integration.outcome == 'failure' ||
+          steps.seeds-core.outcome == 'failure' ||
+          steps.seeds-boot.outcome == 'failure' ||
+          steps.seeds-replay.outcome == 'failure' ||
+          steps.seeds-mock.outcome == 'failure' ||
+          steps.seeds-verify.outcome == 'failure')
         run: |
-          echo "format=${{ steps.format-check.outcome }} lint=${{ steps.lint.outcome }} typecheck=${{ steps.typecheck.outcome }} quality=${{ steps.static-gates.outcome }} privileges=${{ steps.privileges.outcome }}"
-          echo '::error title=Static gates::Fallo al menos uno de format:check, lint, typecheck, quality:* o la matriz de privilegios. El resto del flujo se ejecuto igualmente; vea los pasos Check formatting, Lint, Typecheck y Static quality gates.'
+          echo "format=${{ steps.format-check.outcome }} lint=${{ steps.lint.outcome }} typecheck=${{ steps.typecheck.outcome }} quality=${{ steps.static-gates.outcome }} privileges=${{ steps.privileges.outcome }} integration=${{ steps.integration.outcome }} seeds-core=${{ steps.seeds-core.outcome }} seeds-boot=${{ steps.seeds-boot.outcome }} seeds-replay=${{ steps.seeds-replay.outcome }} seeds-mock=${{ steps.seeds-mock.outcome }} seeds-verify=${{ steps.seeds-verify.outcome }}"
+          echo '::error title=Static gates::Fallo al menos uno de format:check, lint, typecheck, quality:*, la matriz de privilegios, integracion o los seeds. El resto del flujo se ejecuto igualmente; vea los pasos Check formatting, Lint, Typecheck y Static quality gates.'
           exit 1
       - name: Stop full local Docker stack
         if: always()
