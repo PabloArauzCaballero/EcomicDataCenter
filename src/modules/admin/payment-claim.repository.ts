@@ -43,10 +43,10 @@ interface Evidence {
 export class PaymentClaimRepository {
   constructor(
     @Inject(WRITER_DATABASE) private readonly writer: Sequelize,
-    private readonly reads: PaymentClaimReadRepository,
+    @Inject(PaymentClaimReadRepository) private readonly reads: PaymentClaimReadRepository,
     /** Where the cap of the bucket without an account comes from; the shipped default without it. */
     @Optional() @Inject(ENVIRONMENT) private readonly environment?: Environment,
-    @Optional() private readonly logger?: PinoLogger,
+    @Optional() @Inject(PinoLogger) private readonly logger?: PinoLogger,
   ) {}
 
   /**
