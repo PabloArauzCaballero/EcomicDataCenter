@@ -80,8 +80,16 @@ describe('operation number', () => {
     expect(operationNumberError('123456')).toBeNull();
   });
 
-  it('refuses letters that normalise away (look-alikes outside ASCII)', () => {
-    expect(operationNumberError('ééééééé')).toMatch(/at least 6/u);
+  it('refuses letters outside ASCII (look-alikes) instead of dropping them from the key', () => {
+    // A Cyrillic a would be dropped from the key and a repeated number would pass for new.
+    expect(operationNumberError('ééééééé')).toMatch(/a-z and the digits 0-9/u);
+    expect(operationNumberError('аb123456')).toMatch(/a-z and the digits 0-9/u);
+    expect(operationNumberError('аb123456')).toMatch(/^The operation number/u);
+  });
+
+  it('refuses a word with no digit: a Yape operation number is numeric', () => {
+    expect(operationNumberError('efectivo')).toMatch(/at least one digit/u);
+    expect(operationNumberError('transferencia')).toMatch(/at least one digit/u);
   });
 });
 

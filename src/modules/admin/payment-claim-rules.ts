@@ -1,5 +1,5 @@
 import { listPriceBob, sameAmount } from './subscription-billing';
-import { MIN_REFERENCE_KEY_LENGTH, referenceKey } from './subscription-reference';
+import { referenceKey, referenceProblem } from './subscription-reference';
 import type { BillingPeriod, PlanCode } from './subscription.schemas';
 
 /**
@@ -45,8 +45,6 @@ export function normalizeOrderCode(raw: string): string | null {
 export const OPERATION_TEXT_MAX_LENGTH = 64;
 /** A Yape operation number is far shorter than this once normalised. */
 export const OPERATION_KEY_MAX_LENGTH = 32;
-/** Fewer different characters than this (000000, 111111, aaaaaa) is not a real number. */
-const MIN_DISTINCT_CHARACTERS = 3;
 /** Letters, digits and the separators people copy with a number: no markup, no free text. */
 const OPERATION_CHARACTERS = /^[\p{L}\p{N}][\p{L}\p{N} ._/#-]*$/u;
 
@@ -69,15 +67,12 @@ export function operationNumberError(operationNumber: string): string | null {
   if (!OPERATION_CHARACTERS.test(text)) {
     return 'The operation number may only hold letters, digits, spaces and . _ / # -';
   }
-  const key = operationKey(text);
-  if (key.length < MIN_REFERENCE_KEY_LENGTH) {
-    return `The operation number needs at least ${MIN_REFERENCE_KEY_LENGTH} letters or digits`;
-  }
-  if (key.length > OPERATION_KEY_MAX_LENGTH) {
+  // The ledger's own rules (ASCII only, length, entropy, a digit), so a number that can be
+  // filed can also be recorded as a payment's reference, under the same key.
+  const problem = referenceProblem(text, 'operation number');
+  if (problem !== null) return problem.message;
+  if (operationKey(text).length > OPERATION_KEY_MAX_LENGTH) {
     return `The operation number has more than ${OPERATION_KEY_MAX_LENGTH} letters or digits`;
-  }
-  if (new Set(key).size < MIN_DISTINCT_CHARACTERS) {
-    return 'The operation number uses too few different characters: it is not a Yape operation number';
   }
   return null;
 }

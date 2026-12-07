@@ -157,6 +157,10 @@ describe('claim verification and rejection', () => {
     expect(parsed.reference).toBe('QR-000123');
     expect(claimVerificationSchema.safeParse({ method: 'TRANSFERENCIA' }).success).toBe(false);
     expect(claimVerificationSchema.safeParse({ reference: 'ab' }).success).toBe(false);
+    // The same bar as the ledger: no look-alike letter, no entropy-free number, a digit.
+    for (const reference of ['аb123456', '000000', 'efectivo']) {
+      expect(claimVerificationSchema.safeParse({ reference }).success).toBe(false);
+    }
     expect(claimVerificationSchema.safeParse({ reason: 'no' }).success).toBe(false);
     expect(claimVerificationSchema.safeParse({ activate: true }).success).toBe(false);
   });

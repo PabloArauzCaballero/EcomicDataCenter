@@ -200,9 +200,11 @@ export const memberCreationSchema = z
  * the period it buys (`planCoverage`): `coversUntil` is an override, checked
  * against today and only accepted with a `reason`, and `confirmAmountMismatch`
  * must be sent for an amount that differs from the plan's list price.
- * `reference` — the Yape operation number — is required, at least 6 letters or
- * digits once normalised: it is what makes recording the same payment twice a
- * conflict instead of a second row. `method` is optional and can only be
+ * `reference` — the Yape operation number — is required: ASCII letters and
+ * digits only (a Cyrillic or accented look-alike is a 400, never dropped), at
+ * least 6 of them, at least 3 different ones and at least one digit. It is
+ * what makes recording the same payment twice a conflict instead of a second
+ * row, so it must compare reliably (`referenceKey`). `method` is optional and can only be
  * `YAPE`, the one way a plan is paid.
  */
 export const paymentSchema = z
@@ -219,8 +221,9 @@ export const paymentSchema = z
       .trim()
       .min(1)
       .max(200)
-      .refine((value) => referenceError(value) === null, {
-        message: 'The reference needs at least 6 letters or digits',
+      .superRefine((value, context) => {
+        const reason = referenceError(value);
+        if (reason !== null) context.addIssue({ code: 'custom', message: reason });
       }),
     method: z.enum(PAYMENT_METHODS).default('YAPE'),
     coversUntil: z.iso.date().optional(),
