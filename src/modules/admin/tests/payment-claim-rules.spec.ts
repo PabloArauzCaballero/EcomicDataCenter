@@ -82,8 +82,8 @@ describe('operation number', () => {
 
   it('refuses letters outside ASCII (look-alikes) instead of dropping them from the key', () => {
     // A Cyrillic a would be dropped from the key and a repeated number would pass for new.
-    expect(operationNumberError('ééééééé')).toMatch(/a-z and the digits 0-9/u);
-    expect(operationNumberError('аb123456')).toMatch(/a-z and the digits 0-9/u);
+    expect(operationNumberError('ééééééé')).toMatch(/may only hold the letters a-z/u);
+    expect(operationNumberError('аb123456')).toMatch(/may only hold the letters a-z/u);
     expect(operationNumberError('аb123456')).toMatch(/^The operation number/u);
   });
 

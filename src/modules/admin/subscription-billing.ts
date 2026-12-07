@@ -6,6 +6,7 @@ export {
   MIN_DISTINCT_REFERENCE_CHARACTERS,
   MIN_REFERENCE_KEY_LENGTH,
   referenceError,
+  referenceIssueMessage,
   referenceKey,
   referenceProblem,
 } from './subscription-reference';
