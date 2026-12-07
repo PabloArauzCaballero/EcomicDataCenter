@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { getEnvironment } from '../../../config/environment';
+import { getBatchEnvironment } from '../../../config/environment';
 import { createWriterDatabase } from '../../database.factory';
 import { runBootSeeds } from './run-boot-seeds';
 import { runMockSeeds } from './run-mock-seeds';
@@ -12,7 +12,7 @@ function assertSame(first: string, second: string, catalog: string): void {
 
 /** Executes each permitted catalog twice and compares its complete deterministic state. */
 export async function verifySeedIdempotency(): Promise<void> {
-  const environment = getEnvironment();
+  const environment = getBatchEnvironment();
   const database = createWriterDatabase(environment);
   try {
     await runBootSeeds();

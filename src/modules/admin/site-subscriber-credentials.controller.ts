@@ -86,15 +86,22 @@ export class SiteSubscriberCredentialsController {
     @Body(new ZodValidationPipe(activationSchema)) body: Activation,
     @RequestId() requestId: string,
   ): Promise<AdminEnvelope<unknown>> {
+    const tokenHash = sha256Hex(body.token);
+    const refused = () =>
+      new RequestValidationError({ token: 'The token is invalid, expired or already used' });
+    // Look the token up before spending ~100 ms of scrypt on it: a stream of
+    // made-up tokens from a compromised site identity now costs one indexed
+    // read each. The conditional UPDATE inside `activate` is still the only
+    // thing that spends a token, so this check cannot let one through twice.
+    if (!(await this.accounts.tokenIsLive(tokenHash, body.purpose ?? null))) throw refused();
     const passwordHash = await hashPassword(body.password);
     const spent = await this.accounts.activate(
-      sha256Hex(body.token),
+      tokenHash,
       passwordHash,
       body.termsVersion,
+      body.purpose ?? null,
     );
-    if (!spent) {
-      throw new RequestValidationError({ token: 'The token is invalid, expired or already used' });
-    }
+    if (!spent) throw refused();
     return answer(
       this.identity,
       {
@@ -111,6 +118,11 @@ export class SiteSubscriberCredentialsController {
    * The token goes to the site, which mails the link; it is never logged. The
    * site shows the same message for 201 and 202, so a visitor cannot learn
    * from the page whether an e-mail has an account.
+   *
+   * It lives one hour (an activation link lives seven days). Returning the
+   * token in the response is a known weakness -- a site identity can take over
+   * any account by asking for a reset and spending the answer -- kept only
+   * because the site's contract depends on it; see the pull request.
    */
   @Post('password-resets')
   @Roles(ACTOR_ROLES.SITE_SUBSCRIPTIONS)
@@ -120,7 +132,7 @@ export class SiteSubscriberCredentialsController {
     @RequestId() requestId: string,
     @Res() reply: FastifyReply,
   ): Promise<void> {
-    const token = issueToken();
+    const token = issueToken(new Date(), 'RESET');
     const holder = await this.accounts.issueReset(body.email, storedForm(token));
     if (!holder) {
       send(reply, HttpStatus.ACCEPTED, answer(this.identity, {}, requestId));

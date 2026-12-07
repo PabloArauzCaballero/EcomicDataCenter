@@ -3402,7 +3402,7 @@
           "response": []
         },
         {
-          "name": "Invite a member and answer its activation token once; 409 when the e-mail is in use or the plan has no seat left",
+          "name": "Invite a member. Answers 202 with the same body ({data: {accepted, inviteToken, inviteExpiresAt}}) whether or not the e-mail already belongs to a customer (the HTTP answer does not tell; the member list still can); 409 only when the plan has no seat left, 429 INVITE_RATE_LIMIT past ten invitations per account per 24 hours, 422 ACCOUNT_NOT_ENTITLED when the account has no right now",
           "request": {
             "method": "POST",
             "header": [
@@ -3424,7 +3424,7 @@
                 "members"
               ]
             },
-            "description": "Invite a member and answer its activation token once; 409 when the e-mail is in use or the plan has no seat left",
+            "description": "Invite a member. Answers 202 with the same body ({data: {accepted, inviteToken, inviteExpiresAt}}) whether or not the e-mail already belongs to a customer (the HTTP answer does not tell; the member list still can); 409 only when the plan has no seat left, 429 INVITE_RATE_LIMIT past ten invitations per account per 24 hours, 422 ACCOUNT_NOT_ENTITLED when the account has no right now",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -3437,7 +3437,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"string\",\n  \"fullName\": \"string\",\n  \"maxMembers\": 0\n}",
+              "raw": "{\n  \"email\": \"string\",\n  \"fullName\": \"string\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3563,7 +3563,7 @@
           "response": []
         },
         {
-          "name": "Mint an API key; the full key is answered once",
+          "name": "Mint an API key; the full key is answered once. 422 ACCOUNT_NOT_ENTITLED when the account has no right now; 409 at the plan's key limit",
           "request": {
             "method": "POST",
             "header": [
@@ -3585,7 +3585,7 @@
                 "api-keys"
               ]
             },
-            "description": "Mint an API key; the full key is answered once",
+            "description": "Mint an API key; the full key is answered once. 422 ACCOUNT_NOT_ENTITLED when the account has no right now; 409 at the plan's key limit",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -3598,7 +3598,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"label\": \"string\",\n  \"maxActiveKeys\": 1\n}",
+              "raw": "{\n  \"label\": \"string\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3722,7 +3722,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"token\": \"string\",\n  \"password\": \"string\",\n  \"termsVersion\": \"string\"\n}",
+              "raw": "{\n  \"token\": \"string\",\n  \"password\": \"string\",\n  \"termsVersion\": \"string\",\n  \"purpose\": \"ACTIVATE\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3817,6 +3817,97 @@
                   "language": "json"
                 }
               }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "File a «ya pagué» claim for an order. It is a claim, never a payment: no account, paid_until or plan changes. 409 CLAIM_ALREADY_OPEN when the order already has one waiting (details claimId, claimedAt, sameOperationNumber only for the proven owner of that claim, the same account or the same inquiry; a bare identical 409 for anybody else); 422 CLAIM_AMOUNT_MISMATCH (details listPriceBob); 429 CLAIM_LIMIT_REACHED (details limit: ORDER_DAILY_LIMIT, ACCOUNT_OPEN_LIMIT, or for a claim without an account INQUIRY_OPEN_LIMIT, ORIGIN_OPEN_LIMIT or NO_ACCOUNT_BUCKET_FULL; a claim with an account is never blocked by the bucket without one); 404 for an unknown account or inquiry. An operation number that a payment that stands or another claim already holds is accepted and flagged for the operator, not refused",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBaseUrl}}/site/subscriptions/claims",
+              "host": [
+                "{{apiBaseUrl}}"
+              ],
+              "path": [
+                "site",
+                "subscriptions",
+                "claims"
+              ]
+            },
+            "description": "File a «ya pagué» claim for an order. It is a claim, never a payment: no account, paid_until or plan changes. 409 CLAIM_ALREADY_OPEN when the order already has one waiting (details claimId, claimedAt, sameOperationNumber only for the proven owner of that claim, the same account or the same inquiry; a bare identical 409 for anybody else); 422 CLAIM_AMOUNT_MISMATCH (details listPriceBob); 429 CLAIM_LIMIT_REACHED (details limit: ORDER_DAILY_LIMIT, ACCOUNT_OPEN_LIMIT, or for a claim without an account INQUIRY_OPEN_LIMIT, ORIGIN_OPEN_LIMIT or NO_ACCOUNT_BUCKET_FULL; a claim with an account is never blocked by the bucket without one); 404 for an unknown account or inquiry. An operation number that a payment that stands or another claim already holds is accepted and flagged for the operator, not refused",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderCode\": \"DB-7K2M-9QXA\",\n  \"planCode\": \"analista\",\n  \"billingPeriod\": \"MONTHLY\",\n  \"operationNumber\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "State of the latest claim of an order that is the caller's own (orderCode, optional subscriberAccountId: a claim of an account is returned only to a query naming that account, one without an account only to a query naming the inquiry it is anchored to; neither: null), or claim: null when it has none or is not theirs, the same answer for both; the operation number only by its last 4 characters, no e-mail",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBaseUrl}}/site/subscriptions/claims",
+              "host": [
+                "{{apiBaseUrl}}"
+              ],
+              "path": [
+                "site",
+                "subscriptions",
+                "claims"
+              ],
+              "query": [
+                {
+                  "key": "orderCode",
+                  "value": "",
+                  "disabled": false
+                },
+                {
+                  "key": "subscriberAccountId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "serviceInquiryId",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "State of the latest claim of an order that is the caller's own (orderCode, optional subscriberAccountId: a claim of an account is returned only to a query naming that account, one without an account only to a query naming the inquiry it is anchored to; neither: null), or claim: null when it has none or is not theirs, the same answer for both; the operation number only by its last 4 characters, no e-mail",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
             }
           },
           "response": []
@@ -4217,6 +4308,186 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"purpose\": \"ACTIVATE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Payment claims with counts by state, a total for the filter and newSince (claims of any state filed after `since`, for the site's summary e-mail): the OPEN queue oldest first (the default), the resolved ones newest first; orderCode alone lists every state of that order; keyset pagination (nextCursor)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBaseUrl}}/admin/subscriptions/claims",
+              "host": [
+                "{{apiBaseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "subscriptions",
+                "claims"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "orderCode",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "pageSize",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "since",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Payment claims with counts by state, a total for the filter and newSince (claims of any state filed after `since`, for the site's summary e-mail): the OPEN queue oldest first (the default), the resolved ones newest first; orderCode alone lists every state of that order; keyset pagination (nextCursor)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "One claim with its account, its duplicate flags (duplicate.isDuplicate, ofPaymentId, ofClaimId, heldByPaymentId, sameOperationClaims) and whether the account has the claim's plan",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBaseUrl}}/admin/subscriptions/claims/{{claimId}}",
+              "host": [
+                "{{apiBaseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "subscriptions",
+                "claims",
+                "{{claimId}}"
+              ]
+            },
+            "description": "One claim with its account, its duplicate flags (duplicate.isDuplicate, ofPaymentId, ofClaimId, heldByPaymentId, sameOperationClaims) and whether the account has the claim's plan",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Verify a claim after checking the transfer in the Yape app: records the payment with the same logic as POST /accounts/{id}/payments and marks the claim VERIFIED with its paymentId, in one transaction. Every refusal of the payment propagates (409 PAYMENT_REFERENCE_DUPLICATE, 422 PAYMENT_AMOUNT_MISMATCH, 400 coversUntil) and leaves the claim OPEN. 409 CLAIM_NOT_OPEN when it was resolved; 409 CLAIM_PLAN_MISMATCH when the account has another plan or period; 422 CLAIM_ACCOUNT_REQUIRED when the claim names no account and subscriberAccountId is not sent; 409 CLAIM_ACCOUNT_MISMATCH",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBaseUrl}}/admin/subscriptions/claims/{{claimId}}/verify",
+              "host": [
+                "{{apiBaseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "subscriptions",
+                "claims",
+                "{{claimId}}",
+                "verify"
+              ]
+            },
+            "description": "Verify a claim after checking the transfer in the Yape app: records the payment with the same logic as POST /accounts/{id}/payments and marks the claim VERIFIED with its paymentId, in one transaction. Every refusal of the payment propagates (409 PAYMENT_REFERENCE_DUPLICATE, 422 PAYMENT_AMOUNT_MISMATCH, 400 coversUntil) and leaves the claim OPEN. 409 CLAIM_NOT_OPEN when it was resolved; 409 CLAIM_PLAN_MISMATCH when the account has another plan or period; 422 CLAIM_ACCOUNT_REQUIRED when the claim names no account and subscriberAccountId is not sent; 409 CLAIM_ACCOUNT_MISMATCH",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reference\": \"string\",\n  \"amountBob\": 0,\n  \"method\": \"YAPE\",\n  \"coversUntil\": \"2026-01-31\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reject an OPEN claim with a reason of 5 characters at least; nothing is recorded in the ledger. 409 CLAIM_NOT_OPEN when it was resolved",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBaseUrl}}/admin/subscriptions/claims/{{claimId}}/reject",
+              "host": [
+                "{{apiBaseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "subscriptions",
+                "claims",
+                "{{claimId}}",
+                "reject"
+              ]
+            },
+            "description": "Reject an OPEN claim with a reason of 5 characters at least; nothing is recorded in the ledger. 409 CLAIM_NOT_OPEN when it was resolved",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"string\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

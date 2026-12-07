@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import type { Sequelize } from 'sequelize';
-import { getEnvironment } from '../../config/environment';
+import { getBatchEnvironment } from '../../config/environment';
 import { createWriterDatabase } from '../database.factory';
 import { readPressNotesOn } from '../press-readings';
 
@@ -43,7 +43,7 @@ async function report(database: Sequelize, column: 'topic' | 'tone', title: stri
 }
 
 async function main(): Promise<void> {
-  const database = createWriterDatabase(getEnvironment());
+  const database = createWriterDatabase(getBatchEnvironment());
   try {
     await database.authenticate();
     await database.query('SET statement_timeout = 0');

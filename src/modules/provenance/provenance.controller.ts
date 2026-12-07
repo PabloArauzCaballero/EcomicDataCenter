@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ACTOR_ROLES } from '../../common/auth/actor';
-import { Roles } from '../../common/auth/auth.decorators';
+import { AcceptsCollectorKey, Roles } from '../../common/auth/auth.decorators';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
 import {
   createOrganizationSchema,
@@ -57,6 +57,7 @@ export class ProvenanceController {
   // from reviewing or publishing its own claims, and every claim it later cites
   // still needs this artifact to exist before the batch is accepted.
   @Post('artifacts')
+  @AcceptsCollectorKey()
   @Roles(ACTOR_ROLES.DATA_OFFICER, ACTOR_ROLES.METHODOLOGY_STEWARD, ACTOR_ROLES.INGESTION_AGENT)
   @ApiOperation({ operationId: 'registerSourceArtifact' })
   registerArtifact(

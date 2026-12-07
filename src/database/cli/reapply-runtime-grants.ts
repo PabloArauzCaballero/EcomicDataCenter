@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { getEnvironment } from '../../config/environment';
+import { getBatchEnvironment } from '../../config/environment';
 import { createMigrationRunner, withMigrationLock } from '../migration.runner';
 import { up as grantRuntime } from '../migrations/0009-runtime-grants';
 import { up as hardenRuntimeGrants } from '../migrations/0014-harden-runtime-grants';
@@ -16,7 +16,7 @@ import { up as grantBackupOperator } from '../migrations/0016-grant-backup-opera
  * history, for the case where roles are provisioned after the schema.
  */
 async function main(): Promise<void> {
-  const { database } = await createMigrationRunner(getEnvironment());
+  const { database } = await createMigrationRunner(getBatchEnvironment());
   const context = { context: { sequelize: database } };
   try {
     await withMigrationLock(database, async () => {
