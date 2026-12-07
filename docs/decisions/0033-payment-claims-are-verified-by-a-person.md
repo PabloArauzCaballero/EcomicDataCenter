@@ -49,7 +49,13 @@ activara el plan, bastaría tocar el botón para tener el servicio sin pagar.
    El correo al operador no debe poder inundarse: el núcleo expone `newSince` y `counts.OPEN` para que el
    tablero mande un resumen agrupado pasado su tope diario de avisos individuales. Límites conocidos: el
    `origin` lo declara el sitio; los topes cuentan filas, no personas.
-8. **Mínimos privilegios.** El escritor inserta y lee, y actualiza solo las columnas de resolución; un
+8. **Lo que el sitio lee es suyo, y lo prueba.** El núcleo no confía en que el tablero aplique siempre la
+   compuerta: el estado de un reclamo solo se devuelve a quien nombra la cuenta dueña o, sin cuenta, la
+   consulta a la que está anclado (el tablero la verifica con `orderCode(id) === código`); el código de
+   pedido solo no prueba nada. «No existe», «no es tuyo» y «no probaste nada» dan el mismo `null`. El `409`
+   de «ya hay un reclamo abierto» da id, fecha y `sameOperationNumber` solo al dueño probado; a los demás,
+   un `409` desnudo idéntico, porque ese booleano sería un oráculo de números de operación ya usados.
+9. **Mínimos privilegios.** El escritor inserta y lee, y actualiza solo las columnas de resolución; un
    disparador impide cambiar un reclamo resuelto. El precio del reclamo es el de lista del núcleo, nunca el
    que manda el navegador.
 

@@ -52,7 +52,13 @@ export function claimRow(over: Partial<ClaimRow> = {}): ClaimRow {
 
 interface FilingState {
   /** An OPEN claim the order already has. */
-  readonly open?: { id: string; key: string; claimed_at: Date; account_id: string | null };
+  readonly open?: {
+    id: string;
+    key: string;
+    claimed_at: Date;
+    account_id: string | null;
+    inquiry_id: string | null;
+  };
   /** Another claim wins the insert race: the insert answers nothing, then the open claim appears. */
   readonly loseTheRace?: boolean;
   readonly counts?: {
@@ -82,7 +88,13 @@ export function filingWriter(state: FilingState = {}) {
       if (state.open) return [state.open];
       if (state.loseTheRace && inserted) {
         return [
-          { id: CLAIM_ID, key: 'other00001', claimed_at: CLAIMED_AT, account_id: ACCOUNT_ID },
+          {
+            id: CLAIM_ID,
+            key: 'other00001',
+            claimed_at: CLAIMED_AT,
+            account_id: ACCOUNT_ID,
+            inquiry_id: null,
+          },
         ];
       }
       return [];

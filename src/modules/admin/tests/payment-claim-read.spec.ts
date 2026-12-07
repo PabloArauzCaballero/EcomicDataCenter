@@ -13,28 +13,58 @@ function readerOver(rows: unknown[]) {
 }
 
 describe('the site’s read of a claim', () => {
-  it('asks for the claims of the named account and of no other when it names one', async () => {
+  const INQUIRY = '71000000-0000-4000-8000-0000000000aa';
+
+  it('asks for the claims of the named account when it names one', async () => {
     const { reads, calls } = readerOver([claimRow()]);
-    const row = await reads.latestForOrder(ORDER, ACCOUNT_ID);
+    const row = await reads.latestForOrder(ORDER, { subscriberAccountId: ACCOUNT_ID });
     expect(row?.order_code).toBe(ORDER);
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.replacements).toEqual({ orderCode: ORDER, subscriberAccountId: ACCOUNT_ID });
-    expect(calls[0]?.sql).toContain(
-      'c.subscriber_account_id IS NOT DISTINCT FROM CAST(:subscriberAccountId AS uuid)',
-    );
+    expect(calls[0]?.replacements).toEqual({
+      orderCode: ORDER,
+      account: ACCOUNT_ID,
+      inquiry: null,
+    });
+    expect(calls[0]?.sql).toContain('c.subscriber_account_id = CAST(:account AS uuid)');
   });
 
-  it('asks only for claims with no account when it names none: never «any account»', async () => {
+  it('asks only for claims without an account of the named inquiry when it names no account', async () => {
+    const { reads, calls } = readerOver([claimRow({ subscriber_account_id: null })]);
+    await reads.latestForOrder(ORDER, { serviceInquiryId: INQUIRY });
+    expect(calls[0]?.replacements).toEqual({ orderCode: ORDER, account: null, inquiry: INQUIRY });
+    expect(calls[0]?.sql).toContain('c.subscriber_account_id IS NULL');
+    expect(calls[0]?.sql).toContain('c.service_inquiry_id = CAST(:inquiry AS uuid)');
+  });
+
+  it('uses the account alone when it is given with an inquiry: the inquiry never widens it', async () => {
     const { reads, calls } = readerOver([]);
+    await reads.latestForOrder(ORDER, {
+      subscriberAccountId: ACCOUNT_ID,
+      serviceInquiryId: INQUIRY,
+    });
+    expect(calls[0]?.replacements).toEqual({
+      orderCode: ORDER,
+      account: ACCOUNT_ID,
+      inquiry: null,
+    });
+  });
+
+  it('answers null without asking the database when the caller proves nothing', async () => {
+    const { reads, calls } = readerOver([claimRow()]);
     expect(await reads.latestForOrder(ORDER)).toBeNull();
-    expect(calls[0]?.replacements).toEqual({ orderCode: ORDER, subscriberAccountId: null });
-    expect(calls[0]?.sql).not.toMatch(/CAST\(:subscriberAccountId AS uuid\) IS NULL/u);
-    expect(calls[0]?.sql).toContain('IS NOT DISTINCT FROM');
+    expect(await reads.latestForOrder(ORDER, {})).toBeNull();
+    expect(
+      await reads.latestForOrder(ORDER, {
+        subscriberAccountId: undefined,
+        serviceInquiryId: undefined,
+      }),
+    ).toBeNull();
+    expect(calls).toHaveLength(0);
   });
 
   it('answers null when there is nothing, whatever the reason', async () => {
     const { reads } = readerOver([]);
-    expect(await reads.latestForOrder(ORDER, ACCOUNT_ID)).toBeNull();
-    expect(await reads.latestForOrder(ORDER)).toBeNull();
+    expect(await reads.latestForOrder(ORDER, { subscriberAccountId: ACCOUNT_ID })).toBeNull();
+    expect(await reads.latestForOrder(ORDER, { serviceInquiryId: INQUIRY })).toBeNull();
   });
 });
