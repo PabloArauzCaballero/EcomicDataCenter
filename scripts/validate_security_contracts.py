@@ -13,7 +13,13 @@ def fail(message: str) -> None:
 
 auth = (ROOT / 'src/common/auth/jwt-auth.guard.ts').read_text(encoding='utf-8')
 claims = (ROOT / 'src/common/auth/token-claims.parser.ts').read_text(encoding='utf-8')
-environment = (ROOT / 'src/config/environment.ts').read_text(encoding='utf-8')
+# The environment rules live in more than one module (`environment.ts` declares
+# the variables; `http-auth-rules.ts` holds the authentication rules). Read every
+# non-test file of `src/config` so moving a rule between them is not a regression.
+environment = '\n'.join(
+    path.read_text(encoding='utf-8')
+    for path in sorted((ROOT / 'src/config').glob('*.ts'))
+)
 main = (ROOT / 'src/main.ts').read_text(encoding='utf-8')
 spec = yaml.safe_load((ROOT / 'docs/endpoints/openapi.yaml').read_text(encoding='utf-8'))
 

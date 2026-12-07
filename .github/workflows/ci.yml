@@ -261,6 +261,14 @@ jobs:
         id: local-docker
         continue-on-error: true
         timeout-minutes: 15
+        env:
+          # Los contenedores leen `.env` (copiado de `.env.example`: AUTH_MODE=jwks);
+          # lo que se declara aqui solo llega a los procesos del runner, y
+          # `scripts/smoke.ts` decide por AUTH_MODE si llama a la ruta protegida
+          # sin token. Con `disabled` (el valor del trabajo) llamaba sin token a
+          # una pila que exige JWT y fallaba con 401: se declara el modo real de
+          # la pila para que el humo omita esa comprobacion (SKIP) y no mienta.
+          AUTH_MODE: jwks
         run: |
           mkdir -p artifacts/local-stack
           {
@@ -275,6 +283,15 @@ jobs:
           docker compose ps --all > artifacts/local-stack/compose-ps.txt 2>&1 || true
           docker compose logs --no-color --tail=500 > artifacts/local-stack/compose.log 2>&1 || true
           docker compose logs --no-color --tail=300 api migrate > artifacts/local-stack/api-migrate.log 2>&1 || true
+          # El registro del api es lo que explica un contenedor `unhealthy`: un
+          # proceso que sale con codigo 1 sin log estructurado (ZodError al
+          # importar telemetry.bootstrap.ts) solo deja rastro aqui.
+          docker compose logs --no-color api > artifacts/local-stack/api-full.log 2>&1 || true
+          docker inspect --format '{{json .State}}' "$(docker compose ps -a -q api)" > artifacts/local-stack/api-state.json 2>&1 || true
+          docker inspect --format '{{json .State.Health}}' "$(docker compose ps -a -q api)" > artifacts/local-stack/api-health.json 2>&1 || true
+          echo '::group::docker compose logs api (ultimas 80 lineas)'
+          tail -n 80 artifacts/local-stack/api-full.log || true
+          echo '::endgroup::'
       - name: Upload full local Docker diagnostics
         if: steps.local-docker.outcome == 'failure'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

@@ -21,7 +21,13 @@ networks = compose.get('networks', {})
 
 dockerfile = (ROOT / 'Dockerfile').read_text(encoding='utf-8')
 nginx = (ROOT / 'infra/nginx/nginx.conf').read_text(encoding='utf-8')
-environment = (ROOT / 'src/config/environment.ts').read_text(encoding='utf-8')
+# The environment rules live in more than one module (`environment.ts` declares
+# the variables; `http-auth-rules.ts` holds the authentication rules). Read every
+# non-test file of `src/config` so moving a rule between them is not a regression.
+environment = '\n'.join(
+    path.read_text(encoding='utf-8')
+    for path in sorted((ROOT / 'src/config').glob('*.ts'))
+)
 metrics = (ROOT / 'src/common/observability/metrics.service.ts').read_text(encoding='utf-8')
 backup = (ROOT / 'infra/backup/run-backup.sh').read_text(encoding='utf-8')
 backup_grants = (ROOT / 'src/database/migrations/0016-grant-backup-operator.ts').read_text(encoding='utf-8')
@@ -55,6 +61,20 @@ checks = {
     ),
     'operational ingestion metric': 'observatory_ingestion_records_total' in metrics,
 }
+# The Coolify stack is the only deployment where the platform injects UI
+# variables the file never declared. The literal `false` below beats an injected
+# ALLOW_INSECURE_AUTH_FOR_LOCAL, and APP_HOST=0.0.0.0 makes the schema refuse the
+# opt-in even if that literal were ever removed (it honours it on loopback only).
+coolify = yaml.safe_load((ROOT / 'docker-compose.coolify.yml').read_text(encoding='utf-8'))
+coolify_services = coolify.get('services', {})
+auth_services = ['migrate', 'seed', 'api']
+checks['coolify insecure-auth literal false'] = all(
+    (coolify_services.get(name, {}).get('environment') or {}).get('ALLOW_INSECURE_AUTH_FOR_LOCAL') == 'false'
+    for name in auth_services
+)
+checks['coolify api binds 0.0.0.0'] = (
+    (coolify_services.get('api', {}).get('environment') or {}).get('APP_HOST') == '0.0.0.0'
+)
 missing = [name for name, passed in checks.items() if not passed]
 if missing:
     fail('missing operational controls: ' + ', '.join(missing))

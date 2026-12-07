@@ -179,6 +179,59 @@ describe('environment validation', () => {
     expect(() => getEnvironment()).toThrow();
   });
 
+  describe('a collector key that is not a secret', () => {
+    function jwksWithKey(key: string): void {
+      process.env.AUTH_MODE = 'jwks';
+      process.env.AUTH_JWKS_URI = 'https://tablero.example.test/api/admin/jwks';
+      process.env.AUTH_ISSUER = 'observatorio-dashboard';
+      process.env.AUTH_AUDIENCE = 'observatorio-economico-core';
+      process.env.AGENT_INGESTION_KEY = key;
+      resetEnvironmentForTests();
+    }
+
+    it('accepts a random 40-character key under jwks', () => {
+      jwksWithKey('BiHDBaxsivqe4nT1UmWmL4qJgTArzPZAr6iN7WWs');
+      expect(getEnvironment().AGENT_INGESTION_KEY).toHaveLength(40);
+    });
+
+    it('rejects the placeholder the example file used to ship, which is long enough', () => {
+      const oldPlaceholder = 'change-me-with-openssl-rand-base64-48';
+      expect(oldPlaceholder.length).toBeGreaterThanOrEqual(32);
+      jwksWithKey(oldPlaceholder);
+      expect(() => getEnvironment()).toThrow(/change-me/u);
+    });
+
+    it('rejects any case of the placeholder, wherever it sits in the value', () => {
+      for (const key of [
+        'CHANGE-ME-with-openssl-rand-base64-48',
+        'prefix-9xQ2vLm4Zt8Wk-Change-Me-7RbN3',
+        'Changeme_Xk29QpL7vRt3Wz8MnB5Yc4Hd6',
+      ]) {
+        jwksWithKey(key);
+        expect(() => getEnvironment()).toThrow(/placeholder/u);
+      }
+    });
+
+    it('rejects trivial repetitive values of sufficient length', () => {
+      for (const key of ['a'.repeat(48), 'ab'.repeat(24), '0123'.repeat(10), '1234567'.repeat(6)]) {
+        jwksWithKey(key);
+        expect(() => getEnvironment()).toThrow(/repetitive/u);
+      }
+    });
+
+    it('applies the same checks in agent_key mode', () => {
+      process.env.AUTH_MODE = 'agent_key';
+      process.env.AGENT_INGESTION_KEY = 'change-me-with-openssl-rand-base64-48';
+      resetEnvironmentForTests();
+      expect(() => getEnvironment()).toThrow(/change-me/u);
+    });
+
+    it('still reads a blank key as not configured, not as a placeholder', () => {
+      jwksWithKey('');
+      expect(getEnvironment().AGENT_INGESTION_KEY).toBeUndefined();
+    });
+  });
+
   it('requires complete JWKS configuration', () => {
     process.env.AUTH_MODE = 'jwks';
     resetEnvironmentForTests();

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { applyHttpAuthRules } from './http-auth-rules';
+import { refuseWeakIngestionKey } from './ingestion-key';
 
 const booleanFromString = z
   .enum(['true', 'false'])
@@ -95,7 +96,7 @@ const environmentShape = z
     ALLOW_INSECURE_AUTH_FOR_LOCAL: booleanFromString,
     // Long enough that guessing is not a threat model. Never logged: Pino
     // redacts `req.headers.authorization`, which is where it travels.
-    AGENT_INGESTION_KEY: optional(z.string().min(32)),
+    AGENT_INGESTION_KEY: optional(z.string().min(32).superRefine(refuseWeakIngestionKey)),
     AUTH_JWKS_URI: optional(z.string().url()),
     AUTH_ISSUER: optional(z.string().min(1)),
     AUTH_AUDIENCE: optional(z.string().min(1)),
