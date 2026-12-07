@@ -24,8 +24,8 @@ import {
   listPriceBob,
   paymentActivates,
   planCoverage,
-  referenceError,
   referenceKey,
+  referenceProblem,
   sameAmount,
 } from './subscription-billing';
 import type { Payment } from './subscription.schemas';
@@ -99,8 +99,13 @@ export class SubscriberPaymentRepository {
           billingPeriod: account.billing_period,
         });
       }
-      const weakReference = referenceError(payment.reference);
-      if (weakReference !== null) throw new RequestValidationError({ reference: weakReference });
+      const weakReference = referenceProblem(payment.reference);
+      if (weakReference !== null) {
+        throw new RequestValidationError({
+          reference: weakReference.message,
+          reason: weakReference.code,
+        });
+      }
       const override = payment.coversUntil ?? null;
       const refusal = override === null ? null : coversUntilOverrideError(override, now);
       if (refusal !== null) throw new RequestValidationError({ coversUntil: refusal });
