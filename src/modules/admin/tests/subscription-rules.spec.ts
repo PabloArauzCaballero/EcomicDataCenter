@@ -202,6 +202,19 @@ describe('payment and account rules', () => {
     expect(pay('12-34-56').success).toBe(true);
   });
 
+  it('refuses a look-alike letter or a reference with no entropy, with the reason in the issue', () => {
+    const pay = (reference: string) => paymentSchema.safeParse({ amountBob: 150, reference });
+    const message = (reference: string): string | undefined => {
+      const result = pay(reference);
+      return result.success ? undefined : result.error.issues[0]?.message;
+    };
+    // A Cyrillic a: the key would drop it and a repeated number would pass for new.
+    expect(message('аb1234')).toMatch(/a-z and the digits 0-9/u);
+    expect(message('000000')).toMatch(/too few different characters/u);
+    expect(message('efectivo')).toMatch(/at least one digit/u);
+    expect(pay('QR-000123').success).toBe(true);
+  });
+
   it('takes a method only if it is YAPE, which is also the default, and keeps the schema strict', () => {
     const base = { amountBob: 150, reference: 'QR-0001' };
     expect(paymentSchema.parse(base).method).toBe('YAPE');

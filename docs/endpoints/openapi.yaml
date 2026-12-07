@@ -9353,10 +9353,14 @@ components:
           type: string
           minLength: 1
           maxLength: 200
-          description: Yape operation number. Compared as NFKC lowercase letters and
-            digits only (spaces, hyphens and zero-width characters do not count) and
-            at least 6 of them; held by one payment that has not been reversed, across
-            all accounts.
+          description: Yape operation number. Compared as NFKC lowercase ASCII letters
+            and digits (spaces, hyphens and zero-width characters do not count). A
+            letter, digit or mark outside ASCII (Cyrillic, accented or other look-alikes)
+            is a 400 PAYMENT_REFERENCE_NON_ASCII, never dropped; it also needs at
+            least 6 letters or digits, at least 3 different ones and at least one
+            digit (400 PAYMENT_REFERENCE_TOO_SHORT, PAYMENT_REFERENCE_LOW_ENTROPY
+            or PAYMENT_REFERENCE_NO_DIGIT in details.reason). Held by one payment
+            that has not been reversed, across all accounts.
         method:
           type: string
           enum:
