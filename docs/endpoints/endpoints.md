@@ -195,7 +195,7 @@ Errores:
 | Reclamo **con cuenta** | 3 abiertos por cuenta. **Sin tope global**: nada de lo que hagan otros lo bloquea | `ACCOUNT_OPEN_LIMIT` |
 | Reclamo **sin cuenta** (solo consulta) | 3 abiertos por consulta | `INQUIRY_OPEN_LIMIT` |
 | | 10 abiertos por `origin` | `ORIGIN_OPEN_LIMIT` |
-| | 100 abiertos en total: tope propio de este cubo | `NO_ACCOUNT_BUCKET_FULL` |
+| | 100 abiertos en total por defecto (`CLAIM_OPEN_WITHOUT_ACCOUNT_LIMIT`, 10 a 10 000): tope propio de este cubo; el `429` lo informa en `details.limits.openWithoutAccount` | `NO_ACCOUNT_BUCKET_FULL` |
 
 Un reclamo anónimo no existe (hace falta cuenta o consulta del núcleo), así que llenar el cubo sin cuenta exige ids reales y nunca impide que un cliente con cuenta reclame. Un reclamo sin cuenta **debe** traer `origin` (si no, caería en ningún cubo, porque `NULL` no es igual a nada y el tope no se aplicaría): lo exigen el esquema (`400`) y un `CHECK` de la tabla (`ck_subscriber_payment_claim_bucket`). **Ráfagas:** antes de contar, cada filing toma un `pg_advisory_xact_lock` por cada cubo que cuenta (pedido, cuenta, o consulta + origen + cubo sin cuenta), en orden alfabético de la clave para no interbloquearse, así que 20 reclamos simultáneos de una cuenta dejan exactamente 3 abiertos y el resto recibe el `429`. Límites conocidos: el `origin` lo declara el servidor del sitio (si ese servidor se compromete, solo quedan los topes por consulta y total del cubo); los topes cuentan filas, no personas; el núcleo no verifica que el código `DB-` corresponda a la consulta (solo la forma).
 
