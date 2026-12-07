@@ -8,7 +8,7 @@ import type { PlanCode } from './subscription.schemas';
  * identity could mint any number of keys. The core now derives both limits from
  * the plan stored on the account and ignores those fields if they still arrive.
  *
- * TODO(producto): these are the figures the public plan page promises (key
+ * Pending product sign-off: these are the figures the public plan page promises (key
  * `llaves` and `usuarios` in the dashboard's `src/lib/plans.ts`). Confirm them
  * with product before charging anyone, and keep the two tables in step: the
  * dashboard shows its own numbers, this one enforces them.
