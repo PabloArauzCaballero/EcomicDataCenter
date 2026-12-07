@@ -209,7 +209,8 @@ describe('payment and account rules', () => {
       return result.success ? undefined : result.error.issues[0]?.message;
     };
     // A Cyrillic a: the key would drop it and a repeated number would pass for new.
-    expect(message('аb1234')).toMatch(/a-z and the digits 0-9/u);
+    expect(message('аb1234')).toMatch(/may only hold the letters a-z/u);
+    expect(message('аb1234')).toMatch(/^REFERENCE_INVALID: /u);
     expect(message('000000')).toMatch(/too few different characters/u);
     expect(message('efectivo')).toMatch(/at least one digit/u);
     expect(pay('QR-000123').success).toBe(true);
