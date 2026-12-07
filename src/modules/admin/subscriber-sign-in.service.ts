@@ -6,7 +6,7 @@ import {
   type PrincipalRef,
 } from './subscriber-session.repository';
 import { InvalidCredentialsError } from './subscription-errors';
-import { verifyPassword } from './subscription-secrets';
+import { hashPassword, passwordNeedsRehash, verifyPassword } from './subscription-secrets';
 
 /**
  * Checks a password against the lock that guards it: at sign-in, and again
@@ -17,7 +17,9 @@ import { verifyPassword } from './subscription-secrets';
  * force. The response therefore never tells a guesser whether an e-mail has an
  * account, whether it is locked, or whether a guess made during the lock was
  * right, so the lock cannot be turned into an oracle for unlimited guessing.
- * scrypt runs on every attempt, so the timing does not tell either.
+ * scrypt runs on every attempt, so the timing does not tell either; a hash made
+ * at a lower cost is padded up to the current one for the same reason, and
+ * rewritten at the current cost after a successful sign-in.
  *
  * Outside a lock, a wrong password counts towards it (the tenth in a row locks
  * for fifteen minutes, and still answers 401) and a right one resets the
@@ -62,5 +64,26 @@ export class SubscriberSignInService {
     // A lock set meanwhile by concurrent failures wins over the right password.
     const cleared = await this.sessions.recordSuccess(credentials.kind, credentials.id);
     if (!cleared) throw new InvalidCredentialsError();
+    await this.upgradeHash(credentials, password);
+  }
+
+  /**
+   * A password verified against a hash made with weaker scrypt parameters is
+   * rewritten at the current cost, now that the plain text is in hand. It never
+   * blocks or fails the sign-in: the customer already proved who they are.
+   */
+  private async upgradeHash(credentials: Credentials, password: string): Promise<void> {
+    const stored = credentials.passwordHash;
+    if (!stored || !passwordNeedsRehash(stored)) return;
+    try {
+      await this.sessions.upgradePasswordHash(
+        credentials.kind,
+        credentials.id,
+        stored,
+        await hashPassword(password),
+      );
+    } catch {
+      // The next successful sign-in tries again; nothing about the password is lost.
+    }
   }
 }

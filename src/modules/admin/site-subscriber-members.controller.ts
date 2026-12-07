@@ -2,11 +2,18 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post } from '@nestj
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ACTOR_ROLES } from '../../common/auth/actor';
 import { Roles } from '../../common/auth/auth.decorators';
-import { ConflictError, NotFoundError } from '../../common/errors/application.error';
+import {
+  AccountNotEntitledError,
+  ConflictError,
+  NotFoundError,
+  TooManyRequestsError,
+} from '../../common/errors/application.error';
 import { RequestId } from '../../common/http/request-id.decorator';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
 import type { AdminEnvelope } from './admin.envelope';
 import { DeploymentIdentity } from './deployment-identity';
+import { INVITE_WINDOW_HOURS } from './subscriber-invite-limit';
+import { holdUntilFloor } from './subscriber-invite-timing';
 import { SubscriberMemberRepository } from './subscriber-member.repository';
 import { SubscriberSignInService } from './subscriber-sign-in.service';
 import { answer } from './subscription-envelope';
@@ -27,11 +34,16 @@ type MemberParams = { subscriberAccountId: string; memberId: string };
 /**
  * The owner's team, as the customer area manages it.
  *
- * Every route takes `SITE_SUBSCRIPTIONS`. The site passes the number of seats
- * the plan allows besides the owner; the core counts ACTIVE members under the
- * account's row lock and answers 409 at the limit. An e-mail may name an owner
- * or a member, never both. The activation token is answered once, for the site
- * to mail; passwords, tokens and e-mails are never logged.
+ * Every route takes `SITE_SUBSCRIPTIONS`. The seats come from the account's own
+ * plan, held by the core (a `maxMembers` in the body is ignored); the core
+ * counts ACTIVE members under the account's row lock and answers 409 at the
+ * limit. An e-mail may name an owner or a member, never both.
+ *
+ * Inviting answers 202 with the same body whether or not the address already
+ * belongs to a customer (SEG-07): `{ accepted, inviteToken, inviteExpiresAt }`.
+ * The token is real when a member was created and a random decoy, never stored,
+ * when the address is taken; the site mails it either way. Passwords, tokens
+ * and e-mails are never logged.
  */
 @ApiTags('Subscriptions')
 @ApiBearerAuth()
@@ -56,7 +68,7 @@ export class SiteSubscriberMembersController {
   }
 
   @Post('accounts/:subscriberAccountId/members')
-  @HttpCode(HttpStatus.CREATED)
+  @HttpCode(HttpStatus.ACCEPTED)
   @Roles(ACTOR_ROLES.SITE_SUBSCRIPTIONS)
   @ApiOperation({ operationId: 'addSubscriberMember', summary: 'Invite a member' })
   async add(
@@ -65,27 +77,43 @@ export class SiteSubscriberMembersController {
     @RequestId() requestId: string,
   ): Promise<AdminEnvelope<unknown>> {
     const id = params.subscriberAccountId;
+    const startedAt = Date.now();
     const token = issueToken();
     const result = await this.members.add(id, body, storedForm(token));
     if (result.outcome === 'NO_ACCOUNT') throw new NotFoundError('Subscriber account', id);
-    if (result.outcome === 'EMAIL_IN_USE') {
-      throw new ConflictError('This e-mail already belongs to an account or a member', {
-        reason: 'EMAIL_IN_USE',
-      });
+    if (result.outcome === 'NOT_ENTITLED') {
+      throw new AccountNotEntitledError(
+        'The account has no active plan, so it cannot invite members',
+      );
     }
     if (result.outcome === 'LIMIT_REACHED') {
       throw new ConflictError('The plan has no seat left for another member', {
         reason: 'LIMIT_REACHED',
         active: result.active,
-        maxMembers: body.maxMembers,
+        maxMembers: result.maxMembers,
       });
     }
+    if (result.outcome === 'RATE_LIMITED') {
+      // Distinguishable from the 202 on purpose, and safe to be: the count is
+      // taken before the e-mail is looked at, so it says nothing about it.
+      throw new TooManyRequestsError('Too many invitations in the last 24 hours', {
+        reason: 'INVITE_RATE_LIMIT',
+        limit: result.limit,
+        windowHours: INVITE_WINDOW_HOURS,
+      });
+    }
+    // The two outcomes that depend on the address leave only after the same
+    // floor, so their different database work cannot be timed.
+    await holdUntilFloor(startedAt);
+    // CREATED and EMAIL_IN_USE answer alike. Saying that the address already
+    // belongs to a customer would let any signed-in owner test which e-mails
+    // are clients; when it does, `token` is a decoy that was never stored.
     return answer(
       this.identity,
       {
-        member: toMemberSummary(result.member),
-        activationToken: token.token,
-        activationExpiresAt: token.expiresAt.toISOString(),
+        accepted: true,
+        inviteToken: token.token,
+        inviteExpiresAt: token.expiresAt.toISOString(),
       },
       requestId,
     );

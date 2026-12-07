@@ -70,8 +70,15 @@ export const ACCOUNT_COLUMNS = `
   locked_until, created_at,
   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at_key`;
 
-/** The first day of the current month in UTC, the key of the usage counters. */
-export const CURRENT_MONTH = `(date_trunc('month', now() AT TIME ZONE 'UTC'))::date`;
+/**
+ * The first day of the current month in La Paz, the key of the usage counters.
+ *
+ * It was UTC, which reset every quota four hours before the customer's month
+ * ended (20:00 on the last day) while payments are valid until 23:59:59 La Paz
+ * (`endOfLaPazDay`). Both now use the same clock. Counters already stored under
+ * a UTC month key stay where they are; only the four-hour boundary moves.
+ */
+export const CURRENT_MONTH = `(date_trunc('month', now() AT TIME ZONE 'America/La_Paz'))::date`;
 
 export interface AccountSummary {
   readonly subscriberAccountId: string;
