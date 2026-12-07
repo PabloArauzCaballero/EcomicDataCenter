@@ -3,6 +3,7 @@ import { QueryTypes, type Sequelize } from 'sequelize';
 import { NotFoundError, RequestValidationError } from '../../common/errors/application.error';
 import { WRITER_DATABASE } from '../../database/database.tokens';
 import { decodeCursor } from './admin-cursor';
+import { changeAccount } from './subscriber-account-change';
 import { ACCOUNT_COLUMNS, CURRENT_MONTH, type AccountRow } from './subscription-account-row';
 import { lockEmail, replaceToken } from './subscriber-tokens';
 import type { StoredToken } from './subscription-secrets';
@@ -154,42 +155,18 @@ export class SubscriberAdminRepository {
   }
 
   /**
-   * Applies an operator's change; absent fields keep their stored value.
-   * `unlock` clears the owner's sign-in lock and failure count.
+   * Applies an operator's change (see `changeAccount`): the account is locked,
+   * the change checked against the status moves an operator may make, and the
+   * history written, in one transaction. `actor` names who asks for the
+   * history; the site's own invoicing edit, which cannot touch plan or status,
+   * leaves it at the default. Returns null when the account does not exist.
    */
-  async update(subscriberAccountId: string, change: AccountUpdate): Promise<AccountRow | null> {
-    const rows = await this.writer.query<AccountRow>(
-      `UPDATE operations.subscriber_account
-          SET plan_code = COALESCE(CAST(:planCode AS text), plan_code),
-              billing_period = COALESCE(CAST(:billingPeriod AS text), billing_period),
-              status = COALESCE(CAST(:status AS text), status),
-              legal_name = CASE WHEN :keepLegalName THEN legal_name ELSE CAST(:legalName AS text) END,
-              tax_id = CASE WHEN :keepTaxId THEN tax_id ELSE CAST(:taxId AS text) END,
-              organization = CASE WHEN :keepOrganization THEN organization
-                                  ELSE CAST(:organization AS text) END,
-              failed_login_count = CASE WHEN :unlock THEN 0 ELSE failed_login_count END,
-              locked_until = CASE WHEN :unlock THEN NULL ELSE locked_until END,
-              updated_at = now()
-        WHERE subscriber_account_id = CAST(:subscriberAccountId AS uuid)
-        RETURNING ${ACCOUNT_COLUMNS}`,
-      {
-        type: QueryTypes.SELECT,
-        replacements: {
-          subscriberAccountId,
-          planCode: change.planCode ?? null,
-          billingPeriod: change.billingPeriod ?? null,
-          status: change.status ?? null,
-          keepLegalName: change.legalName === undefined,
-          legalName: change.legalName ?? null,
-          keepTaxId: change.taxId === undefined,
-          taxId: change.taxId ?? null,
-          keepOrganization: change.organization === undefined,
-          organization: change.organization ?? null,
-          unlock: change.unlock === true,
-        },
-      },
-    );
-    return rows[0] ?? null;
+  async update(
+    subscriberAccountId: string,
+    change: AccountUpdate,
+    actor = 'system',
+  ): Promise<AccountRow | null> {
+    return changeAccount(this.writer, subscriberAccountId, change, actor);
   }
 
   /**
