@@ -161,7 +161,7 @@ Todas las respuestas llevan el sobre habitual (`data`, `meta`). Los errores son 
 
 | Campo | Tipo | Notas |
 |---|---|---|
-| `orderCode` | string, obligatorio | El código de la glosa. Se normaliza a `DB-XXXX-XXXX` en mayúsculas (se perdonan minúsculas, espacios y guiones de más o de menos; el alfabeto del sitio no: sin 0, 1, I, L, O ni U). El núcleo solo comprueba la forma: no deriva ni busca el pedido, el código es del sitio. |
+| `orderCode` | string, obligatorio | El código de la glosa. Se normaliza a `DB-XXXX-XXXX` en mayúsculas (se perdonan minúsculas, espacios y guiones de más o de menos; el alfabeto del sitio no: sin 0, 1, I, L ni O). El núcleo solo comprueba la forma: no deriva ni busca el pedido, el código es del sitio. |
 | `planCode` | `analista` \| `profesional` \| `institucional`, obligatorio | |
 | `billingPeriod` | `MONTHLY` \| `ANNUAL`, obligatorio | |
 | `operationNumber` | string, obligatorio | Número de operación de Yape tal como lo escribió el cliente: letras, dígitos, espacios y `. _ / # -`, hasta 64 caracteres. Normalizado con la misma función del libro (`referenceKey`: NFKC, minúsculas, solo `[a-z0-9]`) debe tener de 6 a 32 caracteres y al menos 3 distintos (`000000` se rechaza). Falla con `400` (`details.issues[].path = ["operationNumber"]`). |

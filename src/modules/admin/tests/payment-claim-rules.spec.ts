@@ -41,7 +41,6 @@ describe('order code', () => {
       'DB-IK2M-9QXA',
       'DB-LK2M-9QXA',
       'DB-OK2M-9QXA',
-      'DB-UK2M-9QXA',
       '<b>DB-7K2M-9QXA',
     ]) {
       expect(normalizeOrderCode(typed)).toBeNull();

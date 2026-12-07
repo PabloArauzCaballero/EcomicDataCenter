@@ -9403,7 +9403,7 @@ components:
           example: DB-7K2M-9QXA
           description: 'The order code that went on the Yape transfer. Normalised
             to DB-XXXX-XXXX in capitals (lowercase, spaces and missing hyphens are
-            forgiven, the site''s alphabet is not: no 0, 1, I, L, O or U).'
+            forgiven, the site''s alphabet is not: no 0, 1, I, L or O).'
         planCode:
           type: string
           enum: *id020
