@@ -143,9 +143,14 @@ Está escrito una sola vez en la cabecera de `src/modules/admin/payment-claim-ow
 
 1. Un reclamo **con cuenta** es de esa cuenta, en cualquier estado: solo lo ve una consulta (o un reenvío)
    que nombra esa misma cuenta.
-2. Un reclamo **sin cuenta** es del par (pedido al que está anclado `service_inquiry_id`, estado `OPEN`): lo ve
-   una consulta que nombra ese pedido (el tablero verifica antes que el pedido es del código), y solo mientras
-   está abierto. Resuelto, el operador ya nombró la cuenta y rige la regla 1.
+2. Un reclamo **sin cuenta** está anclado a un pedido (`service_inquiry_id`) y se ve por dos puertas que **no**
+   filtran igual:
+   a. Por el **pedido**: una consulta que nombra ese pedido (el tablero verifica antes que el pedido es del
+      código) lo ve en **cualquier estado**; esta lectura no filtra por estado. Verificar nombra la cuenta, así que
+      un reclamo verificado deja de ser «sin cuenta» y rige la regla 1; rechazar **no** la nombra, así que un
+      reclamo rechazado sigue sin cuenta y sigue visible por esta puerta.
+   b. Por una **cuenta** que lo hereda (regla 3): solo mientras está `OPEN`. Rechazado, la cuenta que heredaba ya
+      no lo ve.
 3. Una cuenta **hereda** la regla 2 solo si, leído de las filas de la cuenta y del pedido (nunca de lo que envía
    el llamador): (a) su `service_inquiry_id` es el del reclamo, (b) es la **única** cuenta con ese pedido, y
    (c) su correo es el del pedido (sin distinguir mayúsculas). Con dos cuentas en un mismo pedido ninguna hereda.

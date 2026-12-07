@@ -168,7 +168,7 @@ describe('the core’s limits', () => {
       const filling = filingWriter({ counts: counts({ open_without_account: 69 }) });
       await repositoryWith(filling.writer, 100, logger).create(input(withoutAccount));
       expect(logger.warn).toHaveBeenCalledTimes(1);
-      expect(logger.warn.mock.calls[0]?.[0]).toEqual({
+      expect((logger.warn.mock.calls as unknown[][])[0]?.[0]).toEqual({
         bucket: 'claims-without-account',
         level: 'warning',
         open: 69,
@@ -177,7 +177,10 @@ describe('the core’s limits', () => {
 
       const full = filingWriter({ counts: counts({ open_without_account: 100 }) });
       await failure(repositoryWith(full.writer, 100, logger).create(input(withoutAccount)));
-      expect(logger.warn.mock.calls[1]?.[0]).toMatchObject({ level: 'full', open: 100 });
+      expect((logger.warn.mock.calls as unknown[][])[1]?.[0]).toMatchObject({
+        level: 'full',
+        open: 100,
+      });
     });
 
     it('does not warn for a claim with an account: that bucket is not the shared one', async () => {

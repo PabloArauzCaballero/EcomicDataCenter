@@ -1,4 +1,5 @@
 import type * as nodeCrypto from 'node:crypto';
+import type * as scryptGateModule from '../scrypt-gate';
 import { randomBytes, scryptSync } from 'node:crypto';
 import { scryptGate } from '../scrypt-gate';
 import { hashPassword, verifyPassword } from '../subscription-secrets';
@@ -17,8 +18,7 @@ jest.mock('node:crypto', () => {
       callback: (error: Error | null, derived: Buffer) => void,
     ) => {
       // Lazy: the gate module may not be loaded yet when this mock is built.
-      const gate = (jest.requireActual('../scrypt-gate') as typeof import('../scrypt-gate'))
-        .scryptGate;
+      const gate = jest.requireActual<typeof scryptGateModule>('../scrypt-gate').scryptGate;
       derivations.push({ N: options.N, inFlight: gate.inFlight });
       return actual.scrypt(password, salt, keyLength, options as never, callback);
     },

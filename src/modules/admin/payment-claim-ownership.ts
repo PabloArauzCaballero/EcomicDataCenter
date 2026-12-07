@@ -8,11 +8,16 @@ import type { ClaimCreation } from './payment-claim.schemas';
  *
  * 1. A claim WITH an account belongs to that account, at every state. Only a
  *    query (or a filing) that names that same account sees it.
- * 2. A claim WITHOUT an account belongs to the pair (the inquiry it is anchored
- *    to, state OPEN). It is seen by a query that names that inquiry (the site
- *    verified server-side that the inquiry belongs to the order code), and only
- *    while it is OPEN: once resolved, the operator has named the account and
- *    rule 1 serves it.
+ * 2. A claim WITHOUT an account is anchored to an inquiry and is seen through
+ *    two doors that do NOT filter alike:
+ *    a. By the ORDER: a query that names that inquiry (the site verified
+ *       server-side that the inquiry belongs to the order code) sees it at
+ *       EVERY state; the read applies no status filter here. VERIFYING names the
+ *       account, so a verified claim stops being «without an account» and
+ *       rule 1 serves it; REJECTING does not, so a rejected claim stays without
+ *       an account and stays visible through this door.
+ *    b. By an ACCOUNT that inherits it (rule 3): only while the claim is OPEN.
+ *       Once rejected, the inheriting account no longer sees it.
  * 3. An account INHERITS rule 2 only if all three hold, read from the account's
  *    and the inquiry's own rows, never from anything the caller sends:
  *    a. its `service_inquiry_id` is the claim's inquiry;
