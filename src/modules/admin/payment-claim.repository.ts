@@ -18,6 +18,13 @@ import {
 } from './payment-claim-rules';
 import type { ClaimCreation } from './payment-claim.schemas';
 
+interface OpenClaim {
+  readonly id: string;
+  readonly key: string;
+  readonly claimedAt: Date;
+  readonly accountId: string | null;
+}
+
 interface Evidence {
   readonly payment_id: string | null;
   readonly claim_id: string | null;
@@ -70,7 +77,7 @@ export class PaymentClaimRepository {
       await this.assertReferencedRowsExist(transaction, claim);
       await this.lockBuckets(transaction, claim);
       const open = await this.openClaimOf(transaction, claim.orderCode);
-      if (open) throw this.alreadyOpen(open, key);
+      if (open) throw this.alreadyOpen(open, key, claim);
       await this.assertWithinLimits(transaction, claim);
       const evidence = await this.duplicateEvidence(transaction, key);
       const inserted = await this.writer.query<{ id: string }>(
@@ -109,7 +116,7 @@ export class PaymentClaimRepository {
       if (!created) {
         // Lost a race with another filing of the same order: answer as its duplicate.
         const winner = await this.openClaimOf(transaction, claim.orderCode);
-        throw this.alreadyOpen(winner, key);
+        throw this.alreadyOpen(winner, key, claim);
       }
       return created.id;
     });
@@ -144,26 +151,42 @@ export class PaymentClaimRepository {
   private async openClaimOf(
     transaction: Transaction,
     orderCode: string,
-  ): Promise<{ id: string; key: string; claimedAt: Date } | null> {
-    const rows = await this.writer.query<{ id: string; key: string; claimed_at: Date }>(
-      `SELECT subscriber_payment_claim_id::text AS id, operation_key AS key, claimed_at
+  ): Promise<OpenClaim | null> {
+    const rows = await this.writer.query<{
+      id: string;
+      key: string;
+      claimed_at: Date;
+      account_id: string | null;
+    }>(
+      `SELECT subscriber_payment_claim_id::text AS id, operation_key AS key, claimed_at,
+              subscriber_account_id::text AS account_id
          FROM operations.subscriber_payment_claim
         WHERE order_code = :orderCode AND status = 'OPEN'`,
       { type: QueryTypes.SELECT, transaction, replacements: { orderCode } },
     );
     const row = rows[0];
-    return row ? { id: row.id, key: row.key, claimedAt: row.claimed_at } : null;
+    return row
+      ? { id: row.id, key: row.key, claimedAt: row.claimed_at, accountId: row.account_id }
+      : null;
   }
 
-  private alreadyOpen(
-    open: { id: string; key: string; claimedAt: Date } | null,
-    key: string,
-  ): ConflictError {
-    return new ConflictError('This order already has a payment claim waiting for verification', {
+  /**
+   * The 409 for an order that already has a claim waiting. What it says about
+   * that claim (its id, when it was filed, whether the number is the same) is
+   * only for the caller it belongs to: the same account, or both without one.
+   * Anybody else gets the bare 409, so filing a claim cannot be used to probe
+   * another customer's claim or operation number.
+   */
+  private alreadyOpen(open: OpenClaim | null, key: string, claim: ClaimCreation): ConflictError {
+    const message = 'This order already has a payment claim waiting for verification';
+    if (!open || open.accountId !== claim.subscriberAccountId) {
+      return new ConflictError(message, { reason: 'CLAIM_ALREADY_OPEN' });
+    }
+    return new ConflictError(message, {
       reason: 'CLAIM_ALREADY_OPEN',
-      claimId: open?.id ?? null,
-      claimedAt: open ? open.claimedAt.toISOString() : null,
-      sameOperationNumber: open ? open.key === key : null,
+      claimId: open.id,
+      claimedAt: open.claimedAt.toISOString(),
+      sameOperationNumber: open.key === key,
     });
   }
 

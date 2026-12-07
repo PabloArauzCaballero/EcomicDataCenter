@@ -181,7 +181,7 @@ Errores:
 
 - `400` formato (código de pedido, número de operación, fecha) con `details.issues`.
 - `404` cuenta o consulta inexistentes (`details.identifier`).
-- `409 CONFLICT`, `details.reason = CLAIM_ALREADY_OPEN`: el pedido ya tiene un reclamo abierto (con otro número de operación o con el mismo); `details = { claimId, claimedAt, sameOperationNumber }`. El sitio lo muestra como «Pago en verificación». La carrera de dos envíos simultáneos la decide un índice único parcial: uno gana (`201`), el otro recibe este `409`.
+- `409 CONFLICT`, `details.reason = CLAIM_ALREADY_OPEN`: el pedido ya tiene un reclamo abierto (con otro número de operación o con el mismo); `details = { claimId, claimedAt, sameOperationNumber }`. Esos detalles solo se dan a quien es dueño del reclamo abierto (la misma cuenta, o ambos sin cuenta); a cualquier otro le llega el `409` desnudo (`details = { reason: CLAIM_ALREADY_OPEN }`), para que reclamar no sirva para sondear el reclamo ni el número de operación de otro cliente. El sitio lo muestra como «Pago en verificación». La carrera de dos envíos simultáneos la decide un índice único parcial: uno gana (`201`), el otro recibe este `409`.
 - `422 BUSINESS_RULE_VIOLATION`, `details.reason = CLAIM_AMOUNT_MISMATCH` con `amountBob`, `listPriceBob`, `planCode`, `billingPeriod`.
 - `429 RATE_LIMITED`, `details.reason = CLAIM_LIMIT_REACHED`, `details.limit` y `details.limits` (ver «Límites» abajo). Son topes de respaldo del núcleo: el límite de 5 al día por IP y por cuenta lo aplica el tablero en su borde.
 
@@ -203,7 +203,7 @@ Un reclamo anónimo no existe (hace falta cuenta o consulta del núcleo), así q
 
 ### Estado del reclamo (sitio)
 
-`GET /site/subscriptions/claims?orderCode=DB-...` (opcional `subscriberAccountId`: solo se devuelve si el reclamo es de esa cuenta). `200` con `data.claim` = el **último** reclamo del pedido (cualquier estado) con la forma de arriba, o `data.claim = null` si nadie reclamó (no es un error). `status`: `OPEN` («Pago en verificación»), `VERIFIED` o `REJECTED` (`rejectionReason` con el motivo, `resolvedAt`). Nunca devuelve el correo ni datos de otros: el sitio debe autenticar al cliente antes de preguntar.
+`GET /site/subscriptions/claims?orderCode=DB-...[&subscriberAccountId=...]`. **La propiedad la decide el núcleo, no se confía en que el tablero la compruebe:** un reclamo de una cuenta solo se devuelve a una consulta que nombra esa misma cuenta; una consulta sin cuenta solo ve reclamos que no tienen cuenta (y una con cuenta no ve los que no la tienen). Todo lo demás (no existe, es de otra cuenta, falta la cuenta) da la **misma** respuesta `200` con `data.claim = null`. `200` con `data.claim` = el **último** reclamo del pedido (cualquier estado) con la forma de arriba, o `data.claim = null` si nadie reclamó (no es un error). `status`: `OPEN` («Pago en verificación»), `VERIFIED` o `REJECTED` (`rejectionReason` con el motivo, `resolvedAt`). Nunca devuelve el correo ni datos de otros: el sitio debe autenticar al cliente antes de preguntar.
 
 ### Cola del operador
 
