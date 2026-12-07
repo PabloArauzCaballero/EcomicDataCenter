@@ -93,3 +93,73 @@ Hashes nuevos: `N=2^15, r=8, p=3` (32 MiB por derivación; OWASP lo lista como e
 246 ms (`2^15/8/3`), 418 ms (`2^17/8/1`). Los hashes viejos se siguen verificando (los parámetros
 viajan en el hash) y se reescriben en el siguiente inicio de sesión correcto; mientras tanto la
 verificación rellena trabajo hasta igualar el coste actual para no delatar qué correos tienen cuenta.
+
+### Tope de derivaciones simultáneas y `UV_THREADPOOL_SIZE`
+
+Cada derivación cuesta ~250 ms de un hilo y corre en el pool de libuv (4 hilos por defecto, compartido con
+ficheros y DNS). `verifyPassword` deriva en **todo** intento (correo desconocido o cuenta bloqueada
+incluidos: es lo que iguala el tiempo) y el relleno de hashes viejos puede encadenar varias, así que
+~16 intentos por segundo bastaban para saturar el pool. Desde esta rama todas las derivaciones pasan por
+un tope en proceso (`scrypt-gate.ts`):
+
+- **3** derivaciones a la vez (`SCRYPT_MAX_CONCURRENT`); una comprobación y su relleno ocupan **una**
+  plaza, tomada antes de empezar.
+- **16** esperando como máximo (`SCRYPT_MAX_QUEUED`, ~1,5 s de espera). Pasado eso, la petición falla
+  cerrada **de inmediato** con **503** `INFRASTRUCTURE_ERROR` y `details.reason = "SCRYPT_BUSY"` (el
+  mismo error de servicio ocupado que usa el núcleo), sin derivar nada. Afecta al inicio de sesión, al
+  cambio de contraseña, a la activación/recuperación y al alta de miembro. El tablero debe tratarlo como
+  «reintente en un momento», no como contraseña incorrecta.
+- El tope es por proceso: con varias réplicas el máximo efectivo es `3 × réplicas`.
+
+**Recomendación (no aplicada por esta rama, no se tocó compose ni variables de entorno):** arrancar el
+núcleo con `UV_THREADPOOL_SIZE=8` (valor sugerido; el máximo de libuv es 1024) para que, con 3 hilos
+ocupados por scrypt, queden hilos libres para DNS y ficheros. Va en el entorno del proceso, no en
+`.env`: libuv lo lee al iniciar. Decisión y despliegue del operador.
+
+## 4. Cubo global de reclamos sin cuenta (límite configurable)
+
+Un cliente que acaba de pagar aún no tiene cuenta: su «ya pagué» va al cubo de reclamos **sin cuenta**, que
+comparte toda la cola. Antes el tope global estaba fijo en 100; con 10 prefijos /24 o /64 y pedidos del
+formulario público se podía llenar y todo cliente nuevo recibía `429 NO_ACCOUNT_BUCKET_FULL` hasta que el
+operador resolviera reclamos. Los clientes con cuenta no se ven afectados (su cubo es aparte).
+
+- Variable: **`CLAIM_OPEN_WITHOUT_ACCOUNT_LIMIT`**, entero entre 10 y 10 000, **por defecto 100** (el valor
+  con el que salió; sin variable nada cambia). Se valida con Zod al arrancar: un valor fuera de rango o no
+  entero impide arrancar. El `429` informa el tope vigente en `details.limits.openWithoutAccount`.
+- Aviso al operador: a partir del **70 %** del tope (contando el reclamo que se presenta) el núcleo escribe un
+  registro `warn` estructurado `{ bucket: "claims-without-account", level: "warning", open, limit }` y, con el
+  cubo lleno, `level: "full"`. No hay un punto natural en las respuestas (la cola del operador y la del
+  sitio no llevan ese dato) y no se añadió campo de contrato: la señal es solo el registro.
+- **Decisión del USUARIO pendiente: el valor definitivo.** Debe salir del volumen real de pedidos sin cuenta
+  y de cuánto tarda el operador en verificar. Referencia: 100 alcanza si el operador verifica a diario y
+  llegan menos de unos 30 pedidos sin cuenta por día; con picos de campaña, 300 a 500 sigue acotando el
+  daño de un inundador (el tope por origen, 10, y por pedido, 3, no cambian). Fijarlo es poner la variable en
+  el entorno del núcleo y reiniciar; esta rama **no** la fija en ningún servidor.
+
+## 5. Reclamo presentado antes de la cuenta (D)
+
+Un «ya pagué» sin cuenta queda anclado al pedido (`service_inquiry_id`) y **no** se modifica cuando el
+operador abre la cuenta desde ese pedido: sigue sin cuenta hasta que se verifica (entonces el operador la
+nombra). Para que el cliente no quede «sin aviso» mientras tanto, `GET .../claims?orderCode&subscriberAccountId`
+devuelve también el reclamo **abierto** sin cuenta cuyo pedido es aquel desde el que se abrió la cuenta
+(`subscriber_account.service_inquiry_id`, dato de la fila de la cuenta, nunca de la consulta), y al reenviar
+sobre él esa cuenta recibe el detalle de su reclamo en el `409 CLAIM_ALREADY_OPEN`. Se descartó rellenar
+`subscriber_account_id` de los reclamos OPEN al crear la cuenta: exigiría el privilegio `UPDATE` de esa columna
+para el escritor (migración 0112), cambiaría el cubo de topes de «sin cuenta» a «por cuenta» y mezclaría el
+alta con la verificación. Solo lectura, sin migración y sin privilegios nuevos.
+
+## 6. Invitación a un miembro que no activó (limitación conocida y solución operativa)
+
+Con el 202 uniforme (SEG-07), volver a invitar un correo que ya es **miembro ACTIVO** devuelve 202 con un
+token señuelo: **no reenvía nada** y el correo que parte del tablero lleva un enlace que no abre nada.
+Si el correo original de un miembro se perdió, reinvitarlo no lo arregla. No se añadió endpoint nuevo (decisión
+de alcance). Solución operativa, sin cambios de código:
+
+1. **Recuperar la contraseña con el correo del miembro** (`POST .../password-resets`, la pantalla «olvidé mi
+   contraseña» del sitio): el núcleo acepta a un miembro ACTIVO y emite un token `RESET` de 1 hora; el
+   miembro fija su contraseña con él. Es el camino recomendado.
+2. Alternativa: el titular **quita** al miembro (`.../members/{memberId}/remove`) y lo **vuelve a invitar**
+   (cuenta contra el tope de 10 invitaciones por cuenta y 24 h).
+
+Texto del tablero: no prometer que la reinvitación reenvía el correo. (Descrito desde el código; no verificado
+en vivo.)

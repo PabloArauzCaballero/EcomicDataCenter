@@ -116,8 +116,13 @@ export class SiteSubscriberCredentialsController {
    * Issues a reset token for an e-mail, or answers 202 with nothing.
    *
    * The token goes to the site, which mails the link; it is never logged. The
-   * site shows the same message for 201 and 202, so a visitor cannot learn
-   * from the page whether an e-mail has an account.
+   * core does NOT hide from its caller whether the e-mail has an account: it
+   * answers 201 with a token when it does and 202 with nothing when it does not
+   * (different status and body), and the 201 path does more work (a transaction
+   * and a token write), so its time differs too. Keeping that from a visitor
+   * depends on the site: it must show the same message for both answers and
+   * level the time it takes itself. The core does not guarantee either, and
+   * this has not been checked against the site.
    *
    * It lives one hour (an activation link lives seven days). Returning the
    * token in the response is a known weakness -- a site identity can take over
