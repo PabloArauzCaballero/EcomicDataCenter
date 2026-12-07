@@ -655,45 +655,83 @@ describeIntegration('payment claims', () => {
       expect(await services.reads.latestForOrder(ORDER_ONE, { serviceInquiryId: inquiry })).toBeNull();
     });
 
-    it('shows the claim filed before the account to the account opened from that inquiry, and to nobody else', async () => {
+    it('follows the ownership model for a claim without an account: anonymous, other account, owner, shared inquiry', async () => {
+      // payment-claim-ownership.ts: an account inherits the OPEN claim of its inquiry only if it is
+      // the only account of that inquiry and its e-mail is the inquiry's. Reads and the 409 alike.
       const inquiry = await openInquiry(migrator, 'u');
+      const setInquiryEmail = (email: string) =>
+        migrator.query(
+          'UPDATE operations.service_inquiry SET email = :email WHERE service_inquiry_id = :inquiry',
+          { replacements: { email, inquiry } },
+        );
+      const link = (account: string, to: string | null) =>
+        migrator.query(
+          'UPDATE operations.subscriber_account SET service_inquiry_id = :to WHERE subscriber_account_id = :account',
+          { replacements: { account, to } },
+        );
+      const seenBy = (owner: { subscriberAccountId?: string; serviceInquiryId?: string }) =>
+        services.reads.latestForOrder(ORDER_TWO, owner);
       const loose = await file({
         orderCode: ORDER_TWO,
         subscriberAccountId: null,
         serviceInquiryId: inquiry,
         origin: ORIGIN_A,
       });
-      // The account exists but was not opened from this inquiry: nothing.
-      expect(await services.reads.latestForOrder(ORDER_TWO, { subscriberAccountId: FIRST })).toBeNull();
-      // The operator opens the account from the inquiry, while the claim still waits.
-      await migrator.query(
-        'UPDATE operations.subscriber_account SET service_inquiry_id = :inquiry WHERE subscriber_account_id = :id',
-        { replacements: { inquiry, id: FIRST } },
-      );
-      const seen = await services.reads.latestForOrder(ORDER_TWO, { subscriberAccountId: FIRST });
-      expect(idOf(seen!)).toBe(idOf(loose));
-      expect(seen?.status).toBe('OPEN');
-      // The claim itself did not change (no account written), and another account still sees nothing.
+      const bare = (over: Record<string, unknown>) =>
+        file({ orderCode: ORDER_TWO, operationNumber: '8765 4321', ...over }).catch(
+          (error: { statusCode: number; details: object }) => error,
+        );
+
+      // The account exists but was not opened from this inquiry: nothing, read or conflict.
+      expect(await seenBy({ subscriberAccountId: FIRST })).toBeNull();
+      // Anonymous: nothing. The inquiry itself: the claim.
+      expect(await seenBy({})).toBeNull();
+      expect(idOf((await seenBy({ serviceInquiryId: inquiry }))!)).toBe(idOf(loose));
+
+      // OWNER: opened from the inquiry, same e-mail, the only account of it.
+      await link(FIRST, inquiry);
+      await setInquiryEmail('ANA@example.org');
+      expect(idOf((await seenBy({ subscriberAccountId: FIRST }))!)).toBe(idOf(loose));
       expect(await claimState(migrator, idOf(loose))).toMatchObject({ subscriber_account_id: null });
-      expect(await services.reads.latestForOrder(ORDER_TWO, { subscriberAccountId: SECOND })).toBeNull();
-      // Filing over it by that account gets the details of its own claim, not a bare 409.
-      await expect(
-        file({ orderCode: ORDER_TWO, subscriberAccountId: FIRST, operationNumber: '8765 4321' }),
-      ).rejects.toMatchObject({
+      expect(await seenBy({ subscriberAccountId: SECOND })).toBeNull();
+      // Conflict: details only if the filing carries the inquiry of the claim as well.
+      expect(await bare({ subscriberAccountId: FIRST, serviceInquiryId: inquiry })).toMatchObject({
         statusCode: 409,
         details: { reason: 'CLAIM_ALREADY_OPEN', claimId: idOf(loose) },
       });
-      // The other account gets the bare 409.
-      const bare = await file({
-        orderCode: ORDER_TWO,
-        subscriberAccountId: SECOND,
-        operationNumber: '8765 4321',
-      }).catch((error: unknown) => error);
-      expect(bare).toMatchObject({ statusCode: 409, details: { reason: 'CLAIM_ALREADY_OPEN' } });
-      expect((bare as { details: object }).details).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
-      // Once the claim is resolved without an account it is no longer shown by the inquiry link.
+      for (const stranger of [
+        { subscriberAccountId: FIRST },
+        { subscriberAccountId: SECOND, serviceInquiryId: inquiry },
+        { subscriberAccountId: SECOND },
+      ]) {
+        const answer = (await bare(stranger)) as { statusCode: number; details: object };
+        expect(answer.statusCode).toBe(409);
+        expect(answer.details).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
+      }
+
+      // The inquiry's e-mail is another one: the account does not inherit.
+      await setInquiryEmail('otra@example.org');
+      expect(await seenBy({ subscriberAccountId: FIRST })).toBeNull();
+      expect(
+        ((await bare({ subscriberAccountId: FIRST, serviceInquiryId: inquiry })) as { details: object })
+          .details,
+      ).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
+      await setInquiryEmail('ana@example.org');
+      expect(await seenBy({ subscriberAccountId: FIRST })).not.toBeNull();
+
+      // SHARED inquiry: with a second account on it, neither inherits (fail closed).
+      await link(SECOND, inquiry);
+      expect(await seenBy({ subscriberAccountId: FIRST })).toBeNull();
+      expect(await seenBy({ subscriberAccountId: SECOND })).toBeNull();
+      expect(
+        ((await bare({ subscriberAccountId: FIRST, serviceInquiryId: inquiry })) as { details: object })
+          .details,
+      ).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
+      await link(SECOND, null);
+
+      // Only while it waits: once rejected, the inquiry link no longer shows it.
       await services.resolution.reject(idOf(loose), rejection(), 'operator');
-      expect(await services.reads.latestForOrder(ORDER_TWO, { subscriberAccountId: FIRST })).toBeNull();
+      expect(await seenBy({ subscriberAccountId: FIRST })).toBeNull();
     });
 
     it('does not tell a stranger anything about an open claim when it tries to file over it', async () => {

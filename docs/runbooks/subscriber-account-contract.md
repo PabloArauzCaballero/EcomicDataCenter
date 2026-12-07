@@ -136,17 +136,43 @@ operador resolviera reclamos. Los clientes con cuenta no se ven afectados (su cu
   daño de un inundador (el tope por origen, 10, y por pedido, 3, no cambian). Fijarlo es poner la variable en
   el entorno del núcleo y reiniciar; esta rama **no** la fija en ningún servidor.
 
-## 5. Reclamo presentado antes de la cuenta (D)
+## 5. Propiedad de un reclamo «ya pagué» (modelo único; D)
 
-Un «ya pagué» sin cuenta queda anclado al pedido (`service_inquiry_id`) y **no** se modifica cuando el
-operador abre la cuenta desde ese pedido: sigue sin cuenta hasta que se verifica (entonces el operador la
-nombra). Para que el cliente no quede «sin aviso» mientras tanto, `GET .../claims?orderCode&subscriberAccountId`
-devuelve también el reclamo **abierto** sin cuenta cuyo pedido es aquel desde el que se abrió la cuenta
-(`subscriber_account.service_inquiry_id`, dato de la fila de la cuenta, nunca de la consulta), y al reenviar
-sobre él esa cuenta recibe el detalle de su reclamo en el `409 CLAIM_ALREADY_OPEN`. Se descartó rellenar
-`subscriber_account_id` de los reclamos OPEN al crear la cuenta: exigiría el privilegio `UPDATE` de esa columna
-para el escritor (migración 0112), cambiaría el cubo de topes de «sin cuenta» a «por cuenta» y mezclaría el
-alta con la verificación. Solo lectura, sin migración y sin privilegios nuevos.
+Está escrito una sola vez en la cabecera de `src/modules/admin/payment-claim-ownership.ts`; la lectura
+(`GET .../claims`) y la respuesta de conflicto (`409 CLAIM_ALREADY_OPEN`) lo siguen y nada más.
+
+1. Un reclamo **con cuenta** es de esa cuenta, en cualquier estado: solo lo ve una consulta (o un reenvío)
+   que nombra esa misma cuenta.
+2. Un reclamo **sin cuenta** es del par (pedido al que está anclado `service_inquiry_id`, estado `OPEN`): lo ve
+   una consulta que nombra ese pedido (el tablero verifica antes que el pedido es del código), y solo mientras
+   está abierto. Resuelto, el operador ya nombró la cuenta y rige la regla 1.
+3. Una cuenta **hereda** la regla 2 solo si, leído de las filas de la cuenta y del pedido (nunca de lo que envía
+   el llamador): (a) su `service_inquiry_id` es el del reclamo, (b) es la **única** cuenta con ese pedido, y
+   (c) su correo es el del pedido (sin distinguir mayúsculas). Con dos cuentas en un mismo pedido ninguna hereda.
+4. El `409` por segundo reclamo de un pedido da el detalle (`claimId`, `claimedAt`, `sameOperationNumber`) solo al
+   dueño probado: la misma cuenta (regla 1) o, en un reclamo sin cuenta, un reenvío que lleva el **mismo**
+   `serviceInquiryId` del reclamo abierto y, si nombra cuenta, esa cuenta hereda (regla 3). Cualquier otro caso:
+   el `409` pelado, idéntico se guarde lo que se guarde. Un reenvío que nombra la cuenta pero no el pedido del
+   reclamo no prueba nada.
+5. El código de pedido solo no prueba nada y «no es tuyo» y «no hay» dan la misma respuesta.
+
+**Contrato con el tablero:** no cambia ningún campo ni código de error. Cambia qué ve cada llamada: para ver el
+detalle del `409` de un reclamo sin cuenta con una cuenta ya abierta, el tablero debe mandar **también**
+`serviceInquiryId` (el del pedido) además de `subscriberAccountId`; sin él recibe el `409` pelado. La consulta
+`GET .../claims?subscriberAccountId=` devuelve el reclamo abierto del pedido de la cuenta si hereda (regla 3).
+
+**Decisiones y límites (honestos):**
+- La unicidad de la regla 3(b) se aplica **al leer** (falla cerrado: una segunda cuenta en el mismo pedido hace
+  perder la herencia a la primera, nunca la comparte), no con un índice único parcial ni una migración 0112: no
+  se pudo ejecutar Postgres localmente para verificar una migración, el CI es el único oráculo y el índice
+  habría exigido tratar los duplicados existentes (no hay forma segura de elegir cuenta). Si se quiere impedir
+  el duplicado al crear, es una migración 0112 aparte (la 0111 puede estar aplicada ya; no hay colisión de
+  número en ninguna rama remota: la última es la 0111).
+- No se rellena `subscriber_account_id` de los reclamos al crear la cuenta (exigiría el privilegio `UPDATE` de esa
+  columna al escritor y cambiaría el cubo de topes).
+- Los `409` **no cuentan** contra el límite diario por pedido: ese límite cuenta filas y un `409` no escribe
+  ninguna; contarlos exige una tabla (migración). Tampoco hace falta para el oráculo: un extraño recibe siempre
+  el `409` pelado.
 
 ## 6. Invitación a un miembro que no activó (limitación conocida y solución operativa)
 

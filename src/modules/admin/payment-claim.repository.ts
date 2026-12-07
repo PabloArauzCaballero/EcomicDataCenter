@@ -10,9 +10,9 @@ import { ENVIRONMENT } from '../../config/configuration.module';
 import type { Environment } from '../../config/environment';
 import { WRITER_DATABASE } from '../../database/database.tokens';
 import type { ClaimRow } from './payment-claim-row';
-import { accountInquiryOf } from './payment-claim-account-link';
 import { warnAboutBucket } from './payment-claim-bucket';
 import { alreadyOpenError, type OpenClaim } from './payment-claim-conflict';
+import { filingAccountInherits } from './payment-claim-ownership';
 import { PaymentClaimReadRepository } from './payment-claim-read.repository';
 import {
   CLAIM_LIMITS,
@@ -84,7 +84,7 @@ export class PaymentClaimRepository {
           open,
           key,
           claim,
-          await accountInquiryOf(this.writer, transaction, claim, open),
+          await filingAccountInherits(this.writer, transaction, claim, open),
         );
       await this.assertWithinLimits(transaction, claim);
       const evidence = await this.duplicateEvidence(transaction, key);
@@ -128,7 +128,7 @@ export class PaymentClaimRepository {
           winner,
           key,
           claim,
-          await accountInquiryOf(this.writer, transaction, claim, winner),
+          await filingAccountInherits(this.writer, transaction, claim, winner),
         );
       }
       return created.id;

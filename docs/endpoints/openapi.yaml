@@ -6488,10 +6488,10 @@ paths:
       summary: 'State of the latest claim of an order that is the caller''s own (orderCode,
         optional subscriberAccountId: a claim of an account is returned only to a
         query naming that account, one without an account only to a query naming the
-        inquiry it is anchored to, or to a query naming the account that was opened
-        from that inquiry while the claim still waits; neither: null), or claim: null
-        when it has none or is not theirs, the same answer for both; the operation
-        number only by its last 4 characters, no e-mail'
+        inquiry it is anchored to, or, while the claim is OPEN, to a query naming
+        the only account of that inquiry whose e-mail is the inquiry''s; neither:
+        null), or claim: null when it has none or is not theirs, the same answer for
+        both; the operation number only by its last 4 characters, no e-mail'
       tags:
       - Subscriptions
       responses:

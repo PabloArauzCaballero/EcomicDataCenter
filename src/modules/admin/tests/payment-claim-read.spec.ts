@@ -28,18 +28,19 @@ describe('the site’s read of a claim', () => {
     expect(calls[0]?.sql).toContain('c.subscriber_account_id = CAST(:account AS uuid)');
   });
 
-  it('also reads the claim filed before the account, through the inquiry the account was opened from', async () => {
+  it('also reads the OPEN claim without an account of the inquiry the account inherits, and only then', async () => {
     const { reads, calls } = readerOver([claimRow({ subscriber_account_id: null })]);
     await reads.latestForOrder(ORDER, { subscriberAccountId: ACCOUNT_ID });
-    // The link is the account's own row, bound to the account the caller names and nothing else.
-    expect(calls[0]?.sql).toContain(
-      'SELECT a.service_inquiry_id FROM operations.subscriber_account a',
+    const sql = calls[0]?.sql ?? '';
+    // Rule 3 of the ownership model, all three parts, read from the account's and inquiry's rows.
+    expect(sql).toMatch(/c\.subscriber_account_id IS NULL\s+AND c\.status = 'OPEN'\s+AND EXISTS/u);
+    expect(sql).toContain('a.subscriber_account_id = CAST(:account AS uuid)');
+    expect(sql).toContain('a.service_inquiry_id = c.service_inquiry_id');
+    expect(sql).toContain('lower(a.email) = lower(i.email)');
+    expect(sql).toMatch(
+      /NOT EXISTS \(\s+SELECT 1 FROM operations\.subscriber_account other\s+WHERE other\.service_inquiry_id = a\.service_inquiry_id\s+AND other\.subscriber_account_id <> a\.subscriber_account_id/u,
     );
-    expect(calls[0]?.sql).toContain('a.subscriber_account_id = CAST(:account AS uuid)');
-    // Only while the claim waits: a resolved claim without an account never comes back by this branch.
-    expect(calls[0]?.sql).toMatch(
-      /c\.subscriber_account_id IS NULL\s+AND c\.status = 'OPEN'\s+AND c\.service_inquiry_id = \(\s+SELECT a\.service_inquiry_id/u,
-    );
+    // Bound to the account the caller names and nothing else.
     expect(calls[0]?.replacements).toEqual({
       orderCode: ORDER,
       account: ACCOUNT_ID,

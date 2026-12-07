@@ -200,10 +200,10 @@ describe('filing a payment claim', () => {
       ).toEqual(bare);
     });
 
-    it('gives the details to the account opened from the inquiry of a claim filed before it existed', async () => {
+    it('gives the details to an account that inherits the inquiry of a claim without an account, if the filing carries that inquiry', async () => {
       const INQUIRY = '71000000-0000-4000-8000-0000000000aa';
       const OTHER = '71000000-0000-4000-8000-0000000000bb';
-      const open = (accountInquiry?: string) =>
+      const open = (accountInherits: boolean) =>
         filingWriter({
           open: {
             id: CLAIM_ID,
@@ -212,24 +212,37 @@ describe('filing a payment claim', () => {
             account_id: null,
             inquiry_id: INQUIRY,
           },
-          ...(accountInquiry ? { accountInquiry } : {}),
+          accountInherits,
         });
-      const detailsOf = async (writer: ReturnType<typeof open>['writer']) =>
-        ((await failure(repositoryOver(writer).create(input()))) as { details: object }).details;
+      const detailsOf = async (
+        writer: ReturnType<typeof open>['writer'],
+        claim: Record<string, unknown>,
+      ) =>
+        ((await failure(repositoryOver(writer).create(input(claim)))) as { details: object })
+          .details;
+      const bare = { reason: 'CLAIM_ALREADY_OPEN' };
 
-      // The account was opened from that inquiry: it owns the claim, whatever it names.
-      const owner = open(INQUIRY);
-      expect(await detailsOf(owner.writer)).toMatchObject({
+      // Account that inherits AND a filing that carries the claim's inquiry: the details.
+      const owner = open(true);
+      expect(await detailsOf(owner.writer, { serviceInquiryId: INQUIRY })).toMatchObject({
         claimId: CLAIM_ID,
         sameOperationNumber: true,
       });
-      // The inquiry is read from the account's own row, once, only because it can matter.
-      expect(
-        owner.calls.filter((call) => call.sql.startsWith('SELECT service_inquiry_id')),
-      ).toHaveLength(1);
-      // An account opened from another inquiry, or from none: the bare 409.
-      expect(await detailsOf(open(OTHER).writer)).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
-      expect(await detailsOf(open().writer)).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
+      // The rule is read from the database, once, with the inquiry of the open claim.
+      const lookups = owner.calls.filter((call) => call.sql.startsWith('SELECT EXISTS'));
+      expect(lookups).toHaveLength(1);
+      expect(lookups[0]?.replacements).toEqual({ account: ACCOUNT_ID, inquiry: INQUIRY });
+      // The account does not inherit (shared inquiry, other e-mail, other inquiry): bare.
+      expect(await detailsOf(open(false).writer, { serviceInquiryId: INQUIRY })).toEqual(bare);
+      // A filing that names the account but not the claim's inquiry proves nothing: bare, and
+      // the database is not even asked.
+      for (const serviceInquiryId of [undefined, OTHER]) {
+        const notProven = open(true);
+        expect(await detailsOf(notProven.writer, { serviceInquiryId })).toEqual(bare);
+        expect(notProven.calls.filter((call) => call.sql.startsWith('SELECT EXISTS'))).toHaveLength(
+          0,
+        );
+      }
     });
 
     it('does not read the account row when the open claim already has an account', async () => {
@@ -243,9 +256,7 @@ describe('filing a payment claim', () => {
         },
       });
       await failure(repositoryOver(writer).create(input()));
-      expect(calls.filter((call) => call.sql.startsWith('SELECT service_inquiry_id'))).toHaveLength(
-        0,
-      );
+      expect(calls.filter((call) => call.sql.startsWith('SELECT EXISTS'))).toHaveLength(0);
     });
 
     it('answers the loser of a race as the winner’s duplicate', async () => {

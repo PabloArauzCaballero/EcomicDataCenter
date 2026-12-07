@@ -3,6 +3,7 @@ import { QueryTypes, type Sequelize } from 'sequelize';
 import { RequestValidationError } from '../../common/errors/application.error';
 import { WRITER_DATABASE } from '../../database/database.tokens';
 import { decodeCursor } from './admin-cursor';
+import { accountInheritsInquirySql } from './payment-claim-ownership';
 import { CLAIM_SELECT, type ClaimRow } from './payment-claim-row';
 import type { ClaimStatus } from './payment-claim-rules';
 import type { ClaimListQuery } from './payment-claim.schemas';
@@ -32,16 +33,9 @@ export class PaymentClaimReadRepository {
    * different inquiry) answers the same null, so the answer never tells «it is
    * not yours» from «there is none». The order code alone proves nothing.
    *
-   * The account the site names is also the owner of a claim filed before it had
-   * one: a customer pays, files the claim from the order (no account yet), and the
-   * operator opens the account from that same inquiry (`subscriber_account.
-   * service_inquiry_id`). WHILE THE CLAIM WAITS (status OPEN: that branch never returns a resolved
-   * claim without an account; the operator names the account when he verifies, and from then on the
-   * first branch serves it), a query that now names the account
-   * sees the claim anchored to the inquiry the account was opened from. Nothing is
-   * written to the claim (it keeps no account until the operator verifies it, which
-   * is what the operator's queue and the limits count), and the link is the
-   * account's own row, never anything the caller sends.
+   * The ownership model is written once, in `payment-claim-ownership.ts`: an account
+   * also reads the OPEN claim without an account of the inquiry it was opened from,
+   * but only if it is the only account of that inquiry and its e-mail is the inquiry's.
    */
   async latestForOrder(orderCode: string, owner: ClaimOwner = {}): Promise<ClaimRow | null> {
     const account = owner.subscriberAccountId ?? null;
@@ -55,9 +49,7 @@ export class PaymentClaimReadRepository {
             OR (CAST(:account AS uuid) IS NOT NULL
                 AND c.subscriber_account_id IS NULL
                 AND c.status = 'OPEN'
-                AND c.service_inquiry_id = (
-                  SELECT a.service_inquiry_id FROM operations.subscriber_account a
-                   WHERE a.subscriber_account_id = CAST(:account AS uuid)))
+                AND ${accountInheritsInquirySql('c.service_inquiry_id')})
             OR (CAST(:inquiry AS uuid) IS NOT NULL
                 AND c.subscriber_account_id IS NULL
                 AND c.service_inquiry_id = CAST(:inquiry AS uuid)))
