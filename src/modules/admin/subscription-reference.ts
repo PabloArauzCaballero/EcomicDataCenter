@@ -51,33 +51,37 @@ export interface ReferenceProblem {
  * 4. At least one digit: a Yape operation number is numeric, and a word such as
  *    «efectivo» is not a receipt (it would also become the one key every cash
  *    payment collides on).
+ *
+ * `subject` is only the noun of the message: a claim says «operation number».
  */
-export function referenceProblem(reference: string): ReferenceProblem | null {
+export function referenceProblem(
+  reference: string,
+  subject = 'reference',
+): ReferenceProblem | null {
   const normalised = reference.normalize('NFKC').toLowerCase();
   if (NON_ASCII_ALPHANUMERIC.test(normalised)) {
     return {
       code: 'PAYMENT_REFERENCE_NON_ASCII',
-      message:
-        'The reference may only hold the letters a-z and the digits 0-9: no accented, Cyrillic or other look-alike letters or digits',
+      message: `The ${subject} may only hold the letters a-z and the digits 0-9: no accented, Cyrillic or other look-alike letters or digits`,
     };
   }
   const key = referenceKey(reference);
   if (key.length < MIN_REFERENCE_KEY_LENGTH) {
     return {
       code: 'PAYMENT_REFERENCE_TOO_SHORT',
-      message: `The reference needs at least ${MIN_REFERENCE_KEY_LENGTH} letters or digits`,
+      message: `The ${subject} needs at least ${MIN_REFERENCE_KEY_LENGTH} letters or digits`,
     };
   }
   if (new Set(key).size < MIN_DISTINCT_REFERENCE_CHARACTERS) {
     return {
       code: 'PAYMENT_REFERENCE_LOW_ENTROPY',
-      message: 'The reference uses too few different characters: it is not a Yape operation number',
+      message: `The ${subject} uses too few different characters: it is not a Yape operation number`,
     };
   }
   if (!/[0-9]/u.test(key)) {
     return {
       code: 'PAYMENT_REFERENCE_NO_DIGIT',
-      message: 'The reference needs at least one digit: a Yape operation number is numeric',
+      message: `The ${subject} needs at least one digit: a Yape operation number is numeric`,
     };
   }
   return null;
