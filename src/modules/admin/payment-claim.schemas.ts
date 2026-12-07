@@ -138,8 +138,9 @@ export const claimVerificationSchema = z
       .trim()
       .min(1)
       .max(200)
-      .refine((value) => referenceError(value) === null, {
-        message: 'The reference needs at least 6 letters or digits',
+      .superRefine((value, context) => {
+        const reason = referenceError(value);
+        if (reason !== null) context.addIssue({ code: 'custom', message: reason });
       })
       .optional(),
     amountBob: money.optional(),

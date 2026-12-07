@@ -9430,9 +9430,11 @@ components:
           minLength: 1
           maxLength: 64
           description: 'Yape operation number as the customer typed it: letters, digits,
-            spaces and . _ / # - only; 6 to 32 letters or digits once normalised (the
-            ledger''s own normalisation) and at least 3 different ones. No proof image
-            is accepted: the number is the proof.'
+            spaces and . _ / # - only, and the letters and digits must be ASCII (a
+            Cyrillic, accented or other look-alike is a 400, never dropped from the
+            key); 6 to 32 letters or digits once normalised (the ledger''s own normalisation
+            and rules: reference_key), at least 3 different ones and at least one
+            digit. No proof image is accepted: the number is the proof.'
         paidAt:
           type: string
           format: date-time
