@@ -71,6 +71,23 @@ describeIntegration('migration 0111: rolling back and applying again', () => {
     expect(await isApplied()).toBe(true);
   });
 
+  it('revokes, when rolled back, the reader’s access to the two columns it was given, and grants it again', async () => {
+    const readerCan = async () => {
+      const [row] = await migrator.query<{ ids: boolean; inquiry: boolean; email: boolean }>(
+        `SELECT has_column_privilege('backend_reader', 'operations.subscriber_account', 'subscriber_account_id', 'SELECT') AS ids,
+                has_column_privilege('backend_reader', 'operations.subscriber_account', 'service_inquiry_id', 'SELECT') AS inquiry,
+                has_column_privilege('backend_reader', 'operations.subscriber_account', 'email', 'SELECT') AS email`,
+        { type: QueryTypes.SELECT },
+      );
+      return row;
+    };
+    expect(await readerCan()).toEqual({ ids: true, inquiry: true, email: false });
+    await down(migration());
+    expect(await readerCan()).toEqual({ ids: false, inquiry: false, email: false });
+    await up(migration());
+    expect(await readerCan()).toEqual({ ids: true, inquiry: true, email: false });
+  });
+
   it('refuses to roll back over a claim unless the guard says yes, and then drops it', async () => {
     await services.claims.create(claimInput({ subscriberAccountId: FIRST }));
     await expect(down(migration())).rejects.toThrow(/Refusing to roll back 0111.*1 payment claim/su);
