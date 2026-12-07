@@ -57,7 +57,7 @@ export async function loadRoadLengths(
       const cached = artifactBySha.get(entry.point.upstreamSha256);
       const artifactId =
         cached ??
-        // eslint-disable-next-line no-await-in-loop -- an artifact must exist before the row that cites it.
+        // An artifact must exist before the row that cites it.
         (await reconcileRoadArtifact(sourceId, transaction, {
           sha256: entry.point.upstreamSha256,
           originalUri: entry.point.sourceUrl,
