@@ -79,7 +79,11 @@ describe('members: seats and e-mails', () => {
       const { writer, calls } = seatsWriter(0, holders);
       const result = await new SubscriberMemberRepository(writer).add(ID, INVITE, issueToken());
       expect(result).toEqual({ outcome: 'EMAIL_IN_USE' });
-      expect(calls.some((call) => call.sql.startsWith('INSERT'))).toBe(false);
+      // The only INSERTs are the rehearsal's, which select no row.
+      const effective = calls.filter(
+        (call) => call.sql.startsWith('INSERT') && !/WHERE false\s*$/u.test(call.sql),
+      );
+      expect(effective).toHaveLength(0);
     },
   );
 
