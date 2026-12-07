@@ -1,4 +1,4 @@
-import { QueryTypes, type Sequelize } from 'sequelize';
+import { QueryTypes, Sequelize } from 'sequelize';
 import { describeIntegration } from './database.harness';
 import {
   ORDER_ONE,
@@ -316,6 +316,41 @@ describeIntegration('the rules of the payment claims, enforced by the table', ()
         status: 'REJECTED',
         resolved_by: 'writer',
       });
+    });
+
+    it('lets the reader role see which inquiry an account belongs to and nothing else of it', async () => {
+      const readerUrl = process.env.DATABASE_READER_URL;
+      const [grants] = await migrator.query<{ ids: boolean; email: boolean; hash: boolean }>(
+        `SELECT has_column_privilege('backend_reader', 'operations.subscriber_account', 'subscriber_account_id', 'SELECT') AS ids,
+                has_column_privilege('backend_reader', 'operations.subscriber_account', 'email', 'SELECT') AS email,
+                has_column_privilege('backend_reader', 'operations.subscriber_account', 'password_hash', 'SELECT') AS hash`,
+        { type: QueryTypes.SELECT },
+      );
+      expect(grants).toEqual({ ids: true, email: false, hash: false });
+      const [inquiry] = await migrator.query<{ granted: boolean }>(
+        `SELECT has_column_privilege('backend_reader', 'operations.subscriber_account', 'service_inquiry_id', 'SELECT') AS granted`,
+        { type: QueryTypes.SELECT },
+      );
+      expect(inquiry?.granted).toBe(true);
+      if (readerUrl && new URL(readerUrl).pathname === new URL(process.env.INTEGRATION_DATABASE_URL ?? 'x:///').pathname) {
+        const reader = new Sequelize(readerUrl, { dialect: 'postgres', logging: false });
+        try {
+          await reader.query('SELECT subscriber_account_id, service_inquiry_id FROM operations.subscriber_account');
+          for (const column of ['email', 'password_hash', 'full_name', 'plan_code']) {
+            expect(
+              await refused(reader.query(`SELECT ${column} FROM operations.subscriber_account`)),
+            ).toMatchObject({ code: '42501' });
+          }
+          expect(
+            await refused(reader.query('SELECT * FROM operations.subscriber_account')),
+          ).toMatchObject({ code: '42501' });
+          expect(
+            await refused(reader.query('SELECT 1 FROM operations.subscriber_payment_claim')),
+          ).toMatchObject({ code: '42501' });
+        } finally {
+          await reader.close();
+        }
+      }
     });
 
     itAsWriter('has no right over the claims it does not write: the reader role has none either', async () => {

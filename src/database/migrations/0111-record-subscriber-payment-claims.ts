@@ -53,7 +53,13 @@ import type { MigrationContext } from '../migration.types';
  *    resolution; it cannot UPDATE what the customer said (code, plan, price,
  *    operation, instant) and cannot DELETE.
  *
- * Roles. The grants need `backend_writer`; a missing role stops the migration in
+ * The site reads, with `backend_reader`, which account an order's inquiry
+ * belongs to before it files or reads a claim, so the reader also gets
+ * `SELECT (subscriber_account_id, service_inquiry_id)` on `subscriber_account`
+ * and on no other column: not the e-mail, the name, the password hash or the
+ * billing data. Nothing grants the reader the claims themselves.
+ *
+ * Roles. The grants need `backend_writer` and `backend_reader`; a missing role stops the migration in
  * production and test (see `migration-guards`), exactly as in 0110.
  *
  * `down()` is guarded: dropping the table loses every claim, so it refuses on a
@@ -186,6 +192,12 @@ BEGIN
   ELSE
     ${missingRoleStatement('backend_writer')}
   END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'backend_reader') THEN
+    GRANT SELECT (subscriber_account_id, service_inquiry_id)
+      ON operations.subscriber_account TO backend_reader;
+  ELSE
+    ${missingRoleStatement('backend_reader')}
+  END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'backup_operator') THEN
     GRANT SELECT ON operations.subscriber_payment_claim TO backup_operator;
   END IF;
@@ -220,6 +232,14 @@ export async function down(migration: MigrationContext): Promise<void> {
   }
 
   await migration.context.sequelize.query(`
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'backend_reader') THEN
+    REVOKE SELECT (subscriber_account_id, service_inquiry_id)
+      ON operations.subscriber_account FROM backend_reader;
+  END IF;
+END
+$$;
 DROP TRIGGER IF EXISTS trg_subscriber_payment_claim ON operations.subscriber_payment_claim;
 DROP FUNCTION IF EXISTS operations.enforce_subscriber_payment_claim();
 DROP TABLE IF EXISTS operations.subscriber_payment_claim;
