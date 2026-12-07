@@ -5,7 +5,8 @@
  * address that already belongs to a customer writes nothing (it only rehearses
  * the statements). The database work therefore differs in cost by a commit and
  * some I/O, a few milliseconds, which is enough for a caller who repeats the
- * request to learn which addresses are customers. Rather than try to make two
+ * request to learn which addresses are customers (the floor reduces that
+ * timing channel; it does not close the member-list one, see the controller). Rather than try to make two
  * different pieces of work cost the same, every answer waits until a fixed
  * floor (well above the slower branch) plus a bounded random jitter has passed.
  * The cost is a fraction of a second on a rare, rate-limited operation.

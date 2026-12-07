@@ -652,7 +652,7 @@ schemas["SubscriberMemberInput"] = obj({
 schemas["SubscriberMemberInvitation"] = obj({
     "accepted": {"type": "boolean", "enum": [True]},
     "inviteToken": {"type": "string", "minLength": 43, "maxLength": 43,
-                    "description": "32 random bytes, base64url. Real when a member was created; an unstored decoy when the e-mail already belongs to a customer. The two cannot be told apart."},
+                    "description": "32 random bytes, base64url. Real when a member was created; an unstored decoy when the e-mail already belongs to a customer. The HTTP answer is identical, which reduces address enumeration; a signed-in owner can still infer it from the member list (a created member appears and takes a seat, a decoy does not): residual risk accepted and bounded by the ten-per-24-hours limit."},
     "inviteExpiresAt": DATETIME,
 }, ("accepted", "inviteToken", "inviteExpiresAt"))
 schemas["SubscriberPaymentInput"] = obj({
@@ -723,7 +723,7 @@ paths[f"{SITE_SUBS_PATH}/notices/release"] = {"post": with_status(operation(
 paths[f"{SITE_SUBS_PATH}/accounts/{{subscriberAccountId}}/members"] = {
     "get": with_responses(operation("listSubscriberMembers", "Members of an account, oldest first",
                                     SUBS_TAG, SITE_SUBS, parameters=[SUBS_ACCOUNT_PARAM]), {"404": "Unknown account"}),
-    "post": with_responses(with_status(operation("addSubscriberMember", "Invite a member. Answers 202 with the same body ({data: {accepted, inviteToken, inviteExpiresAt}}) whether or not the e-mail already belongs to a customer; 409 only when the plan has no seat left, 429 INVITE_RATE_LIMIT past ten invitations per account per 24 hours, 422 ACCOUNT_NOT_ENTITLED when the account has no right now",
+    "post": with_responses(with_status(operation("addSubscriberMember", "Invite a member. Answers 202 with the same body ({data: {accepted, inviteToken, inviteExpiresAt}}) whether or not the e-mail already belongs to a customer (the HTTP answer does not tell; the member list still can); 409 only when the plan has no seat left, 429 INVITE_RATE_LIMIT past ten invitations per account per 24 hours, 422 ACCOUNT_NOT_ENTITLED when the account has no right now",
                                                  SUBS_TAG, SITE_SUBS, "SubscriberMemberInput", [SUBS_ACCOUNT_PARAM],
                                                  response_schema=obj({"data": ref("SubscriberMemberInvitation"), "meta": {"type": "object", "additionalProperties": True}}, ("data", "meta"))),
                                    "202", "Invitation accepted"),
