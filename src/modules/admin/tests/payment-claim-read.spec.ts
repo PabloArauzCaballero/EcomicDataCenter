@@ -36,7 +36,10 @@ describe('the site’s read of a claim', () => {
       'SELECT a.service_inquiry_id FROM operations.subscriber_account a',
     );
     expect(calls[0]?.sql).toContain('a.subscriber_account_id = CAST(:account AS uuid)');
-    expect(calls[0]?.sql).toContain('c.subscriber_account_id IS NULL');
+    // Only while the claim waits: a resolved claim without an account never comes back by this branch.
+    expect(calls[0]?.sql).toMatch(
+      /c\.subscriber_account_id IS NULL\s+AND c\.status = 'OPEN'\s+AND c\.service_inquiry_id = \(\s+SELECT a\.service_inquiry_id/u,
+    );
     expect(calls[0]?.replacements).toEqual({
       orderCode: ORDER,
       account: ACCOUNT_ID,

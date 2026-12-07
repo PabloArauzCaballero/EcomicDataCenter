@@ -691,6 +691,9 @@ describeIntegration('payment claims', () => {
       }).catch((error: unknown) => error);
       expect(bare).toMatchObject({ statusCode: 409, details: { reason: 'CLAIM_ALREADY_OPEN' } });
       expect((bare as { details: object }).details).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
+      // Once the claim is resolved without an account it is no longer shown by the inquiry link.
+      await services.resolution.reject(idOf(loose), rejection(), 'operator');
+      expect(await services.reads.latestForOrder(ORDER_TWO, { subscriberAccountId: FIRST })).toBeNull();
     });
 
     it('does not tell a stranger anything about an open claim when it tries to file over it', async () => {
