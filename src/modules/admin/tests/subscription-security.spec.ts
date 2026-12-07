@@ -1,4 +1,4 @@
-import { BusinessRuleError, ConflictError } from '../../../common/errors/application.error';
+import { AccountNotEntitledError, ConflictError } from '../../../common/errors/application.error';
 import { AdminSubscriptionsController } from '../admin-subscriptions.controller';
 import { SiteSubscriberCredentialsController } from '../site-subscriber-credentials.controller';
 import { SiteSubscriberNoticesController } from '../site-subscriber-notices.controller';
@@ -102,7 +102,9 @@ describe("API keys: the limit is the plan's, and only a paying account mints", (
     const params = { subscriberAccountId: ID };
     // A body that asks for 100 keys changes nothing: the repository is never told.
     const body = { label: 'x', maxActiveKeys: 100 };
-    await expect(controller.createKey(params, body, 'r')).rejects.toBeInstanceOf(BusinessRuleError);
+    await expect(controller.createKey(params, body, 'r')).rejects.toBeInstanceOf(
+      AccountNotEntitledError,
+    );
     const full = controller.createKey(params, body, 'r');
     await expect(full).rejects.toBeInstanceOf(ConflictError);
     await expect(full).rejects.toMatchObject({ details: { active: 3, maxActiveKeys: 3 } });
