@@ -7,7 +7,8 @@ import { SubscriberMemberRepository } from '../subscriber-member.repository';
 import { SubscriberPaymentRepository } from '../subscriber-payment.repository';
 import { SubscriberSessionRepository } from '../subscriber-session.repository';
 import type { SubscriberSignInService } from '../subscriber-sign-in.service';
-import { endOfLaPazDay, toAccountSummary } from '../subscription-account-row';
+import { toAccountSummary } from '../subscription-account-row';
+import { LIST_PRICES_BOB } from '../subscription-prices';
 import { issueToken } from '../subscription-secrets';
 import { accountUpdateSchema } from '../subscription.schemas';
 import {
@@ -28,21 +29,30 @@ function statementsOn(calls: RecordedQuery[], table: string): RecordedQuery[] {
 
 describe('payments only move paid_until forward', () => {
   it('keeps the later of the stored instant and the covered day', async () => {
-    const { writer, calls } = fakeWriter((sql) =>
-      sql.startsWith('UPDATE') ? [ACCOUNT] : [{ subscriber_payment_id: 'p-1' }],
-    );
+    const { writer, calls } = fakeWriter((sql) => {
+      if (sql.includes('FOR UPDATE')) return [ACCOUNT];
+      if (sql.startsWith('UPDATE')) return [ACCOUNT];
+      return [{ subscriber_payment_id: 'p-1', recorded_at: new Date() }];
+    });
     const payments = new SubscriberPaymentRepository(writer);
     await payments.recordPayment(
       ID,
-      { amountBob: 150, coversUntil: '2026-11-30', reference: null },
-      endOfLaPazDay('2026-11-30'),
+      {
+        amountBob: LIST_PRICES_BOB.analista.MONTHLY,
+        reference: 'QR-000001',
+        method: 'YAPE',
+        coversUntil: '2026-12-31',
+        reason: 'ajuste por cortesía',
+        confirmAmountMismatch: false,
+      },
       'operator',
+      new Date('2026-12-06T12:00:00Z'),
     );
-    const [update] = calls;
+    const update = statementsOn(calls, 'UPDATE operations.subscriber_account')[0];
     expect(update?.sql).toContain(
       'paid_until = GREATEST(paid_until, CAST(:paidUntil AS timestamptz))',
     );
-    expect(update?.replacements).toMatchObject({ paidUntil: '2026-12-01T03:59:59.000Z' });
+    expect(update?.replacements).toMatchObject({ paidUntil: '2027-01-01T03:59:59.000Z' });
   });
 });
 
@@ -183,13 +193,19 @@ describe('the operator clears a lock', () => {
     expect(accountUpdateSchema.safeParse({ unlock: false }).success).toBe(false);
     const change = accountUpdateSchema.parse({ unlock: true });
     const { writer, calls } = fakeWriter(() => [ACCOUNT]);
-    await new SubscriberAdminRepository(writer).update(ID, change);
-    expect(calls[0]?.sql).toContain('failed_login_count = CASE WHEN :unlock THEN 0');
-    expect(calls[0]?.sql).toContain('locked_until = CASE WHEN :unlock THEN NULL');
-    expect(calls[0]?.replacements).toMatchObject({ unlock: true });
+    await new SubscriberAdminRepository(writer).update(ID, change, 'operator');
+    const update = statementsOn(calls, 'UPDATE operations.subscriber_account')[0];
+    expect(update?.sql).toContain('failed_login_count = CASE WHEN :unlock THEN 0');
+    expect(update?.sql).toContain('locked_until = CASE WHEN :unlock THEN NULL');
+    expect(update?.replacements).toMatchObject({ unlock: true });
     const untouched = fakeWriter(() => [ACCOUNT]);
-    await new SubscriberAdminRepository(untouched.writer).update(ID, { status: 'ACTIVE' });
-    expect(untouched.calls[0]?.replacements).toMatchObject({ unlock: false });
+    await new SubscriberAdminRepository(untouched.writer).update(
+      ID,
+      { status: 'ACTIVE' },
+      'operator',
+    );
+    const kept = statementsOn(untouched.calls, 'UPDATE operations.subscriber_account')[0];
+    expect(kept?.replacements).toMatchObject({ unlock: false });
   });
 });
 
