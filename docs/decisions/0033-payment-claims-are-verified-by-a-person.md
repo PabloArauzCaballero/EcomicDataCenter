@@ -55,7 +55,11 @@ activara el plan, bastaría tocar el botón para tener el servicio sin pagar.
    pedido solo no prueba nada. «No existe», «no es tuyo» y «no probaste nada» dan el mismo `null`. El `409`
    de «ya hay un reclamo abierto» da id, fecha y `sameOperationNumber` solo al dueño probado; a los demás,
    un `409` desnudo idéntico, porque ese booleano sería un oráculo de números de operación ya usados.
-9. **Mínimos privilegios.** El escritor inserta y lee, y actualiza solo las columnas de resolución; un
+9. **El lector ve dos columnas de la cuenta.** El tablero, con `backend_reader`, comprueba a qué consulta
+   pertenece una cuenta antes de aceptar un reclamo: la 0111 concede
+   `GRANT SELECT (subscriber_account_id, service_inquiry_id) ON operations.subscriber_account TO backend_reader`
+   y nada más; `down()` lo revoca. Si el tablero usa otro rol, ese es el `GRANT` exacto que necesita.
+10. **Mínimos privilegios.** El escritor inserta y lee, y actualiza solo las columnas de resolución; un
    disparador impide cambiar un reclamo resuelto. El precio del reclamo es el de lista del núcleo, nunca el
    que manda el navegador.
 
