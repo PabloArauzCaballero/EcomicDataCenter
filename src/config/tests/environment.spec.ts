@@ -46,6 +46,21 @@ describe('environment validation', () => {
     expect(environment.BODY_LIMIT_BYTES).toBe(1_048_576);
   });
 
+  it('keeps the bucket of claims without an account at its shipped 100 unless told otherwise', () => {
+    expect(getEnvironment().CLAIM_OPEN_WITHOUT_ACCOUNT_LIMIT).toBe(100);
+    process.env.CLAIM_OPEN_WITHOUT_ACCOUNT_LIMIT = '400';
+    resetEnvironmentForTests();
+    expect(getEnvironment().CLAIM_OPEN_WITHOUT_ACCOUNT_LIMIT).toBe(400);
+  });
+
+  it('refuses a bucket cap that is not a whole number between 10 and 10000', () => {
+    for (const value of ['9', '10001', '12.5', 'many', '-1']) {
+      process.env.CLAIM_OPEN_WITHOUT_ACCOUNT_LIMIT = value;
+      resetEnvironmentForTests();
+      expect(() => getEnvironment()).toThrow();
+    }
+  });
+
   it('rejects disabled auth in production', () => {
     process.env.NODE_ENV = 'production';
     resetEnvironmentForTests();

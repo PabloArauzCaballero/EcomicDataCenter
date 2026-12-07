@@ -135,9 +135,24 @@ export const CLAIM_LIMITS = {
   openPerInquiry: 3,
   /** Claims without an account that one origin may have waiting. */
   openPerOrigin: 10,
-  /** Claims without an account waiting in the whole queue: the bucket's own cap. */
+  /**
+   * Claims without an account waiting in the whole queue: the bucket's own cap.
+   * This is the default; `CLAIM_OPEN_WITHOUT_ACCOUNT_LIMIT` overrides it.
+   */
   openWithoutAccount: 100,
 } as const;
+
+/** From this share of the bucket without an account the core warns the operator. */
+export const CLAIM_BUCKET_WARNING_SHARE = 0.7;
+
+/**
+ * How full the bucket of claims without an account is once one more is filed:
+ * `warning` from 70 % of its cap, `full` at the cap. `open` is what waits now.
+ */
+export function claimBucketLevel(open: number, limit: number): 'ok' | 'warning' | 'full' {
+  if (open >= limit) return 'full';
+  return open + 1 >= Math.ceil(limit * CLAIM_BUCKET_WARNING_SHARE) ? 'warning' : 'ok';
+}
 
 export type ClaimLimitReason =
   | 'ORDER_DAILY_LIMIT'
@@ -221,12 +236,13 @@ export function normalizeOrigin(origin: string | null): string | null {
 export function claimLimitReason(
   counts: ClaimCounts,
   hasAccount: boolean,
+  openWithoutAccountLimit: number = CLAIM_LIMITS.openWithoutAccount,
 ): ClaimLimitReason | null {
   if (counts.filedForOrderInDay >= CLAIM_LIMITS.perOrderPerDay) return 'ORDER_DAILY_LIMIT';
   if (hasAccount) {
     return counts.openForAccount >= CLAIM_LIMITS.openPerAccount ? 'ACCOUNT_OPEN_LIMIT' : null;
   }
-  if (counts.openWithoutAccount >= CLAIM_LIMITS.openWithoutAccount) return 'NO_ACCOUNT_BUCKET_FULL';
+  if (counts.openWithoutAccount >= openWithoutAccountLimit) return 'NO_ACCOUNT_BUCKET_FULL';
   if (counts.openForOrigin >= CLAIM_LIMITS.openPerOrigin) return 'ORIGIN_OPEN_LIMIT';
   if (counts.openForInquiry >= CLAIM_LIMITS.openPerInquiry) return 'INQUIRY_OPEN_LIMIT';
   return null;
