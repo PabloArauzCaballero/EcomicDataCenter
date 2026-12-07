@@ -200,6 +200,54 @@ describe('filing a payment claim', () => {
       ).toEqual(bare);
     });
 
+    it('gives the details to the account opened from the inquiry of a claim filed before it existed', async () => {
+      const INQUIRY = '71000000-0000-4000-8000-0000000000aa';
+      const OTHER = '71000000-0000-4000-8000-0000000000bb';
+      const open = (accountInquiry?: string) =>
+        filingWriter({
+          open: {
+            id: CLAIM_ID,
+            key: '12345678',
+            claimed_at: CLAIMED_AT,
+            account_id: null,
+            inquiry_id: INQUIRY,
+          },
+          ...(accountInquiry ? { accountInquiry } : {}),
+        });
+      const detailsOf = async (writer: ReturnType<typeof open>['writer']) =>
+        ((await failure(repositoryOver(writer).create(input()))) as { details: object }).details;
+
+      // The account was opened from that inquiry: it owns the claim, whatever it names.
+      const owner = open(INQUIRY);
+      expect(await detailsOf(owner.writer)).toMatchObject({
+        claimId: CLAIM_ID,
+        sameOperationNumber: true,
+      });
+      // The inquiry is read from the account's own row, once, only because it can matter.
+      expect(
+        owner.calls.filter((call) => call.sql.startsWith('SELECT service_inquiry_id')),
+      ).toHaveLength(1);
+      // An account opened from another inquiry, or from none: the bare 409.
+      expect(await detailsOf(open(OTHER).writer)).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
+      expect(await detailsOf(open().writer)).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
+    });
+
+    it('does not read the account row when the open claim already has an account', async () => {
+      const { writer, calls } = filingWriter({
+        open: {
+          id: CLAIM_ID,
+          key: '12345678',
+          claimed_at: CLAIMED_AT,
+          account_id: ACCOUNT_ID,
+          inquiry_id: null,
+        },
+      });
+      await failure(repositoryOver(writer).create(input()));
+      expect(calls.filter((call) => call.sql.startsWith('SELECT service_inquiry_id'))).toHaveLength(
+        0,
+      );
+    });
+
     it('answers the loser of a race as the winner’s duplicate', async () => {
       const { writer } = filingWriter({ loseTheRace: true });
       await expect(repositoryOver(writer).create(input())).rejects.toMatchObject({

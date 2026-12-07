@@ -71,6 +71,8 @@ interface FilingState {
   readonly evidence?: { payment_id: string | null; claim_id: string | null };
   readonly missingAccount?: boolean;
   readonly missingInquiry?: boolean;
+  /** The inquiry the filing account was opened from (its own row), when it has one. */
+  readonly accountInquiry?: string;
 }
 
 /** Answers the statements `PaymentClaimRepository.create` issues, one by one. */
@@ -80,6 +82,9 @@ export function filingWriter(state: FilingState = {}) {
   return fakeWriter((sql) => {
     if (sql.includes('FROM operations.subscriber_account') && sql.startsWith('SELECT 1')) {
       return state.missingAccount ? [] : [{ found: 1 }];
+    }
+    if (sql.startsWith('SELECT service_inquiry_id::text AS inquiry_id')) {
+      return state.accountInquiry ? [{ inquiry_id: state.accountInquiry }] : [];
     }
     if (sql.includes('FROM operations.service_inquiry')) {
       return state.missingInquiry ? [] : [{ found: 1 }];
