@@ -6385,8 +6385,9 @@ paths:
     post:
       operationId: filePaymentClaim
       summary: 'File a «ya pagué» claim for an order. It is a claim, never a payment:
-        no account, paid_until or plan changes. 409 CLAIM_ALREADY_OPEN (details claimId,
-        sameOperationNumber) when the order already has one waiting; 422 CLAIM_AMOUNT_MISMATCH
+        no account, paid_until or plan changes. 409 CLAIM_ALREADY_OPEN when the order
+        already has one waiting (details claimId, sameOperationNumber only for the
+        owner of that claim, a bare 409 for anybody else); 422 CLAIM_AMOUNT_MISMATCH
         (details listPriceBob); 429 CLAIM_LIMIT_REACHED (details limit: ORDER_DAILY_LIMIT,
         ACCOUNT_OPEN_LIMIT, or for a claim without an account INQUIRY_OPEN_LIMIT,
         ORIGIN_OPEN_LIMIT or NO_ACCOUNT_BUCKET_FULL; a claim with an account is never
@@ -6468,9 +6469,11 @@ paths:
               $ref: '#/components/schemas/PaymentClaimInput'
     get:
       operationId: getPaymentClaimStatus
-      summary: 'State of the latest claim of an order (orderCode, optional subscriberAccountId),
-        or claim: null when it has none; the operation number only by its last 4 characters,
-        no e-mail'
+      summary: 'State of the latest claim of an order that is the caller''s own (orderCode,
+        optional subscriberAccountId: a claim of an account is returned only to a
+        query naming that account, one without an account only to a query naming none),
+        or claim: null when it has none or is not theirs, the same answer for both;
+        the operation number only by its last 4 characters, no e-mail'
       tags:
       - Subscriptions
       responses:
