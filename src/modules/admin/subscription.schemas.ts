@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { referenceError } from './subscription-reference';
+import { referenceIssueMessage } from './subscription-reference';
 import { PASSWORD_MINIMUM_LENGTH } from './subscription-secrets';
 
 export const PLAN_CODES = ['analista', 'profesional', 'institucional'] as const;
@@ -210,7 +210,7 @@ export const paymentSchema = z
       .min(1)
       .max(200)
       .superRefine((value, context) => {
-        const reason = referenceError(value);
+        const reason = referenceIssueMessage(value);
         if (reason !== null) context.addIssue({ code: 'custom', message: reason });
       }),
     method: z.enum(PAYMENT_METHODS).default('YAPE'),

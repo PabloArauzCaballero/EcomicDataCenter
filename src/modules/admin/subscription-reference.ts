@@ -23,12 +23,21 @@ export function referenceKey(reference: string): string {
     .replace(/[^a-z0-9]+/gu, '');
 }
 
-/** A letter, digit or combining mark that is not `a-z0-9` (the text is already NFKC and lowercase). */
-const NON_ASCII_ALPHANUMERIC = /(?![a-z0-9])[\p{L}\p{N}\p{M}]/u;
+/**
+ * What a reference may hold once it is NFKC and lowercase: ASCII letters and
+ * digits, plus an explicit list of separators that `referenceKey` ignores: space,
+ * hyphen, dot, slash, underscore and number sign (the ones a customer copies a
+ * number with, and the claim form has always offered) and the zero-width
+ * characters U+200B to U+200D and U+FEFF that a paste carries. Every other code
+ * point (a Cyrillic or accented letter, a symbol, a control, a tab) is refused:
+ * `referenceKey` would drop it, and two references that look alike could then
+ * differ, or two different ones collapse to the same short key.
+ */
+const ALLOWED_REFERENCE = /^[a-z0-9 ._/#\-\u200b-\u200d\ufeff]*$/u;
 
 /** Stable code of each way a reference is refused, for the operator's and the site's logs. */
 export type ReferenceProblemCode =
-  | 'PAYMENT_REFERENCE_NON_ASCII'
+  | 'REFERENCE_INVALID'
   | 'PAYMENT_REFERENCE_TOO_SHORT'
   | 'PAYMENT_REFERENCE_LOW_ENTROPY'
   | 'PAYMENT_REFERENCE_NO_DIGIT';
@@ -43,44 +52,60 @@ export interface ReferenceProblem {
  * the ones a claim's operation number follows too (`operationNumberError`), so
  * a number that can be filed can also be recorded, and both give the same key:
  *
- * 1. Only ASCII letters and digits (after NFKC). A Cyrillic or accented letter
- *    would be dropped from the key and a repeated operation number could pass
- *    for new, so it is refused with 400 instead.
+ * 1. After NFKC and lowercase, only ASCII letters and digits and the explicit
+ *    separators of `ALLOWED_REFERENCE`. Anything else (a Cyrillic or accented
+ *    letter, a symbol, a control) would be dropped from the key and a repeated
+ *    operation number could pass for new, so it is refused with 400
+ *    REFERENCE_INVALID instead of being dropped.
  * 2. At least `MIN_REFERENCE_KEY_LENGTH` letters or digits.
  * 3. At least `MIN_DISTINCT_REFERENCE_CHARACTERS` different ones (not 000000).
  * 4. At least one digit: a Yape operation number is numeric, and a word such as
  *    «efectivo» is not a receipt (it would also become the one key every cash
  *    payment collides on).
+ *
+ * `subject` is only the noun of the messages: a claim says «operation number».
  */
-export function referenceProblem(reference: string): ReferenceProblem | null {
+export function referenceProblem(
+  reference: string,
+  subject = 'reference',
+): ReferenceProblem | null {
   const normalised = reference.normalize('NFKC').toLowerCase();
-  if (NON_ASCII_ALPHANUMERIC.test(normalised)) {
+  if (!ALLOWED_REFERENCE.test(normalised)) {
     return {
-      code: 'PAYMENT_REFERENCE_NON_ASCII',
-      message:
-        'The reference may only hold the letters a-z and the digits 0-9: no accented, Cyrillic or other look-alike letters or digits',
+      code: 'REFERENCE_INVALID',
+      message: `The ${subject} may only hold the letters a-z, the digits 0-9 and the separators space - . / _ #: no accented, Cyrillic, symbol or control characters`,
     };
   }
   const key = referenceKey(reference);
   if (key.length < MIN_REFERENCE_KEY_LENGTH) {
     return {
       code: 'PAYMENT_REFERENCE_TOO_SHORT',
-      message: `The reference needs at least ${MIN_REFERENCE_KEY_LENGTH} letters or digits`,
+      message: `The ${subject} needs at least ${MIN_REFERENCE_KEY_LENGTH} letters or digits`,
     };
   }
   if (new Set(key).size < MIN_DISTINCT_REFERENCE_CHARACTERS) {
     return {
       code: 'PAYMENT_REFERENCE_LOW_ENTROPY',
-      message: 'The reference uses too few different characters: it is not a Yape operation number',
+      message: `The ${subject} uses too few different characters: it is not a Yape operation number`,
     };
   }
   if (!/[0-9]/u.test(key)) {
     return {
       code: 'PAYMENT_REFERENCE_NO_DIGIT',
-      message: 'The reference needs at least one digit: a Yape operation number is numeric',
+      message: `The ${subject} needs at least one digit: a Yape operation number is numeric`,
     };
   }
   return null;
+}
+
+/**
+ * The text of a Zod issue for a bad reference: the stable code first, then the
+ * reason, so the 400 of the HTTP route (which forwards only `message`) carries
+ * the same code the repository puts in `details.reason`. Null when acceptable.
+ */
+export function referenceIssueMessage(reference: string): string | null {
+  const problem = referenceProblem(reference);
+  return problem === null ? null : `${problem.code}: ${problem.message}`;
 }
 
 /** The message of `referenceProblem`, or null when the reference is acceptable. */

@@ -171,8 +171,30 @@ describe('the payment reference', () => {
       'ab12\u0663456', // Arabic-Indic digit three
       'ab12\u0301345', // a combining mark
     ]) {
-      expect(referenceProblem(lookAlike)?.code).toBe('PAYMENT_REFERENCE_NON_ASCII');
-      expect(referenceError(lookAlike)).toMatch(/a-z and the digits 0-9/u);
+      expect(referenceProblem(lookAlike)?.code).toBe('REFERENCE_INVALID');
+      expect(referenceError(lookAlike)).toMatch(/may only hold the letters a-z/u);
+    }
+  });
+
+  it('refuses symbols and controls instead of letting the key drop them', () => {
+    for (const odd of [
+      'ab1234\u20ac', // euro sign
+      'ab1234\u{1f600}', // emoji
+      'ab1234\u0007', // bell
+      'ab12\t34', // a tab is a control, not a separator
+      'ab12\u2060\u00a034', // word joiner, no-break space
+      'ab1234;', // semicolon
+      'ab1234\u2044', // fraction slash
+    ]) {
+      expect(referenceProblem(odd)?.code).toBe('REFERENCE_INVALID');
+    }
+  });
+
+  it('gives one key to the spellings that differ only by an allowed separator', () => {
+    const keys = ['ABC-123', 'abc 123', 'abc.123', 'abc/123', 'abc_123', 'abc#123', 'ABC\u200b123'];
+    for (const spelling of keys) {
+      expect(referenceError(spelling)).toBeNull();
+      expect(referenceKey(spelling)).toBe('abc123');
     }
   });
 
@@ -182,6 +204,8 @@ describe('the payment reference', () => {
     expect(referenceError('- - - - - - - - -')).toMatch(/at least 6/u);
     expect(referenceError('\u200b\u200b\u200b\u200b\u200b\u200b\u200b')).toMatch(/at least 6/u);
     expect(referenceProblem('QR-1')?.code).toBe('PAYMENT_REFERENCE_TOO_SHORT');
+    expect(referenceProblem('')?.code).toBe('PAYMENT_REFERENCE_TOO_SHORT');
+    expect(referenceProblem('. - /')?.code).toBe('PAYMENT_REFERENCE_TOO_SHORT');
   });
 
   it('refuses a reference with too little entropy to be an operation number', () => {

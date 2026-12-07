@@ -240,7 +240,7 @@ describe('the amount of a payment against the list price', () => {
 
   it('refuses a look-alike or low-entropy reference with a 400 and writes nothing', async () => {
     for (const [reference, code] of [
-      ['аb1234', 'PAYMENT_REFERENCE_NON_ASCII'],
+      ['аb1234', 'REFERENCE_INVALID'],
       ['000000', 'PAYMENT_REFERENCE_LOW_ENTROPY'],
       ['efectivo', 'PAYMENT_REFERENCE_NO_DIGIT'],
       ['QR-1', 'PAYMENT_REFERENCE_TOO_SHORT'],

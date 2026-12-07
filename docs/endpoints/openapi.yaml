@@ -8839,14 +8839,15 @@ components:
           type: string
           minLength: 1
           maxLength: 200
-          description: Yape operation number. Compared as NFKC lowercase ASCII letters
-            and digits (spaces, hyphens and zero-width characters do not count). A
-            letter, digit or mark outside ASCII (Cyrillic, accented or other look-alikes)
-            is a 400 PAYMENT_REFERENCE_NON_ASCII, never dropped; it also needs at
-            least 6 letters or digits, at least 3 different ones and at least one
-            digit (400 PAYMENT_REFERENCE_TOO_SHORT, PAYMENT_REFERENCE_LOW_ENTROPY
-            or PAYMENT_REFERENCE_NO_DIGIT in details.reason). Held by one payment
-            that has not been reversed, across all accounts.
+          description: 'Yape operation number. Compared as NFKC lowercase ASCII letters
+            and digits; only the separators space - . / _ # and the zero-width U+200B
+            to U+200D and U+FEFF are ignored. Any other character (Cyrillic, accented
+            or other look-alike, symbol, control, tab) is a 400 REFERENCE_INVALID
+            (the code leads the issue message), never dropped; it also needs at least
+            6 letters or digits, at least 3 different ones and at least one digit
+            (400 PAYMENT_REFERENCE_TOO_SHORT, PAYMENT_REFERENCE_LOW_ENTROPY or PAYMENT_REFERENCE_NO_DIGIT,
+            same lead). Held by one payment that has not been reversed, across all
+            accounts.'
         method:
           type: string
           enum:
