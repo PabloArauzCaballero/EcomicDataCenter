@@ -15,16 +15,20 @@ export class PaymentClaimReadRepository {
   constructor(@Inject(WRITER_DATABASE) private readonly writer: Sequelize) {}
 
   /**
-   * The latest claim of an order (any state), or of that order and account when
-   * the site names one; null when there is none, which is not an error: it is
-   * the state of an order nobody has claimed yet.
+   * The latest claim of an order (any state) that belongs to the caller, or null.
+   *
+   * Ownership is decided here and not trusted to the caller: a claim of an
+   * account is returned only to a query that names that same account, and a
+   * query that names none sees only claims that have none (`IS NOT DISTINCT
+   * FROM`, which also makes a NULL compare equal to a NULL). Every other case,
+   * the order not existing included, answers the same null, so the answer never
+   * tells «it is not yours» from «there is none».
    */
   async latestForOrder(orderCode: string, subscriberAccountId?: string): Promise<ClaimRow | null> {
     const rows = await this.writer.query<ClaimRow>(
       `${CLAIM_SELECT}
         WHERE c.order_code = :orderCode
-          AND (CAST(:subscriberAccountId AS uuid) IS NULL
-               OR c.subscriber_account_id = CAST(:subscriberAccountId AS uuid))
+          AND c.subscriber_account_id IS NOT DISTINCT FROM CAST(:subscriberAccountId AS uuid)
         ORDER BY c.claimed_at DESC, c.subscriber_payment_claim_id DESC
         LIMIT 1`,
       {
