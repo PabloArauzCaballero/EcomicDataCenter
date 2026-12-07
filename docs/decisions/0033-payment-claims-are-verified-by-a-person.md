@@ -35,8 +35,16 @@ activara el plan, bastaría tocar el botón para tener el servicio sin pagar.
    opcional; para verificar tiene que haber cuenta (el reclamo o el operador, con `subscriberAccountId`) y
    su plan y periodo deben ser los del reclamo (`CLAIM_PLAN_MISMATCH`): el núcleo no cambia el plan de la
    cuenta al verificar.
-7. **Topes de respaldo en el núcleo**: 3 abiertos por cuenta, 5 reclamos por pedido en 24 h, 500 abiertos en
-   total (`429 CLAIM_LIMIT_REACHED`). El límite de 5 al día por IP y por cuenta lo aplica el tablero.
+7. **Topes en cubos separados y reclamos anclados.** El núcleo no puede buscar el código `DB-` (lo deriva
+   el sitio), así que todo reclamo debe nombrar una cuenta o una consulta que el núcleo tiene (id uuid, `404`
+   si no existe): no hay reclamos anónimos. Un reclamo con cuenta solo está limitado por su cuenta (3
+   abiertos) y su pedido (5 en 24 h); **no hay tope global** que otros puedan llenar. Los reclamos sin cuenta
+   van en su propio cubo: 3 abiertos por consulta, 10 por `origin` (prefijo de red que pasa el sitio) y 100
+   en total. Llenar ese cubo nunca bloquea a un cliente con cuenta. El límite de 5 al día por IP y por cuenta
+   lo aplica el tablero; estos son respaldo (`429 CLAIM_LIMIT_REACHED`, `details.limit`).
+   El correo al operador no debe poder inundarse: el núcleo expone `newSince` y `counts.OPEN` para que el
+   tablero mande un resumen agrupado pasado su tope diario de avisos individuales. Límites conocidos: el
+   `origin` lo declara el sitio; los topes cuentan filas, no personas.
 8. **Mínimos privilegios.** El escritor inserta y lee, y actualiza solo las columnas de resolución; un
    disparador impide cambiar un reclamo resuelto. El precio del reclamo es el de lista del núcleo, nunca el
    que manda el navegador.

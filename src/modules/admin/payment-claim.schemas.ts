@@ -2,7 +2,9 @@ import { z } from 'zod';
 import {
   CLAIM_STATUSES,
   MIN_REJECTION_REASON_LENGTH,
+  claimIsAnchored,
   normalizeOrderCode,
+  normalizeOrigin,
   operationNumberError,
   paidAtError,
 } from './payment-claim-rules';
@@ -69,8 +71,18 @@ export const claimCreationSchema = z
     amountBob: money.nullish().transform((value) => value ?? null),
     subscriberAccountId: nullishUuid,
     serviceInquiryId: nullishUuid,
+    /** The network prefix of the caller, which the site passes; bounds claims without an account. */
+    origin: z
+      .string()
+      .max(200)
+      .nullish()
+      .transform((value) => normalizeOrigin(value ?? null)),
   })
-  .strict();
+  .strict()
+  .refine(claimIsAnchored, {
+    path: ['subscriberAccountId'],
+    message: 'A claim needs a subscriberAccountId or a serviceInquiryId the core holds',
+  });
 
 export const claimStatusQuerySchema = z
   .object({ orderCode, subscriberAccountId: z.uuid().optional() })
@@ -82,6 +94,8 @@ export const claimListQuerySchema = z
     orderCode: orderCode.optional(),
     pageSize: z.coerce.number().int().min(1).max(100).default(50),
     cursor: z.string().min(1).max(512).optional(),
+    /** Also count the claims filed after this instant (`newSince`), for the site's summary e-mail. */
+    since: z.iso.datetime({ offset: true }).optional(),
   })
   .strict();
 

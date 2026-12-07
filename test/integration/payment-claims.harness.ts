@@ -8,6 +8,7 @@ import {
   claimVerificationSchema,
 } from '../../src/modules/admin/payment-claim.schemas';
 import { SubscriberPaymentRepository } from '../../src/modules/admin/subscriber-payment.repository';
+import { FIRST } from './subscriber-ledger.harness';
 
 /**
  * Shared pieces of the payment-claim integration specs (0111). They build the
@@ -30,15 +31,41 @@ export function claimServices(writer: Sequelize) {
   };
 }
 
-/** A claim as the site files it; the schema normalises it exactly as the route does. */
+/**
+ * A claim as the site files it; the schema normalises it exactly as the route
+ * does. It is anchored to the account `FIRST` unless the test says otherwise,
+ * because a claim with neither an account nor an inquiry is refused.
+ */
 export function claimInput(over: Record<string, unknown> = {}) {
   return claimCreationSchema.parse({
     orderCode: ORDER_ONE,
     planCode: 'analista',
     billingPeriod: 'MONTHLY',
     operationNumber: '1234 5678',
+    subscriberAccountId: FIRST,
     ...over,
   });
+}
+
+/** The nth valid order code (`DB-2222-X222`), for tests that need many. */
+export function orderCodeNumber(index: number): string {
+  return `DB-2222-${'23456789ABCDEFGHJKMNPQRSTUVWXYZ'.charAt(index)}222`;
+}
+
+/** The nth operation number that passes the format rules. */
+export const operationNumberNumber = (index: number): string =>
+  `7000${String(index).padStart(4, '0')}`;
+
+/** Opens an inquiry (an order that exists before its account) as the table owner; returns its id. */
+export async function openInquiry(database: Sequelize, suffix: string): Promise<string> {
+  const [row] = await database.query<{ id: string }>(
+    `INSERT INTO operations.service_inquiry
+       (request_id, full_name, email, plan_code, message, source_route)
+     VALUES (gen_random_uuid(), 'Ana Quispe', :email, 'analista', 'quiero el plan analista', '/servicios')
+     RETURNING service_inquiry_id::text AS id`,
+    { type: QueryTypes.SELECT, replacements: { email: `pedido-${suffix}@example.org` } },
+  );
+  return row!.id;
 }
 
 export const verification = (body: Record<string, unknown> = {}) =>

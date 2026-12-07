@@ -3822,7 +3822,7 @@
           "response": []
         },
         {
-          "name": "File a «ya pagué» claim for an order. It is a claim, never a payment: no account, paid_until or plan changes. 409 CLAIM_ALREADY_OPEN (details claimId, sameOperationNumber) when the order already has one waiting; 422 CLAIM_AMOUNT_MISMATCH (details listPriceBob); 429 CLAIM_LIMIT_REACHED (details limit: ACCOUNT_OPEN_LIMIT, ORDER_DAILY_LIMIT or QUEUE_FULL); 404 for an unknown account or inquiry. An operation number that a payment that stands or another claim already holds is accepted and flagged for the operator, not refused",
+          "name": "File a «ya pagué» claim for an order. It is a claim, never a payment: no account, paid_until or plan changes. 409 CLAIM_ALREADY_OPEN (details claimId, sameOperationNumber) when the order already has one waiting; 422 CLAIM_AMOUNT_MISMATCH (details listPriceBob); 429 CLAIM_LIMIT_REACHED (details limit: ORDER_DAILY_LIMIT, ACCOUNT_OPEN_LIMIT, or for a claim without an account INQUIRY_OPEN_LIMIT, ORIGIN_OPEN_LIMIT or NO_ACCOUNT_BUCKET_FULL; a claim with an account is never blocked by the bucket without one); 404 for an unknown account or inquiry. An operation number that a payment that stands or another claim already holds is accepted and flagged for the operator, not refused",
           "request": {
             "method": "POST",
             "header": [
@@ -3842,7 +3842,7 @@
                 "claims"
               ]
             },
-            "description": "File a «ya pagué» claim for an order. It is a claim, never a payment: no account, paid_until or plan changes. 409 CLAIM_ALREADY_OPEN (details claimId, sameOperationNumber) when the order already has one waiting; 422 CLAIM_AMOUNT_MISMATCH (details listPriceBob); 429 CLAIM_LIMIT_REACHED (details limit: ACCOUNT_OPEN_LIMIT, ORDER_DAILY_LIMIT or QUEUE_FULL); 404 for an unknown account or inquiry. An operation number that a payment that stands or another claim already holds is accepted and flagged for the operator, not refused",
+            "description": "File a «ya pagué» claim for an order. It is a claim, never a payment: no account, paid_until or plan changes. 409 CLAIM_ALREADY_OPEN (details claimId, sameOperationNumber) when the order already has one waiting; 422 CLAIM_AMOUNT_MISMATCH (details listPriceBob); 429 CLAIM_LIMIT_REACHED (details limit: ORDER_DAILY_LIMIT, ACCOUNT_OPEN_LIMIT, or for a claim without an account INQUIRY_OPEN_LIMIT, ORIGIN_OPEN_LIMIT or NO_ACCOUNT_BUCKET_FULL; a claim with an account is never blocked by the bucket without one); 404 for an unknown account or inquiry. An operation number that a payment that stands or another claim already holds is accepted and flagged for the operator, not refused",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -4313,7 +4313,7 @@
           "response": []
         },
         {
-          "name": "Payment claims with counts by state and a total for the filter: the OPEN queue oldest first (the default), the resolved ones newest first; orderCode alone lists every state of that order; keyset pagination (nextCursor)",
+          "name": "Payment claims with counts by state, a total for the filter and newSince (claims of any state filed after `since`, for the site's summary e-mail): the OPEN queue oldest first (the default), the resolved ones newest first; orderCode alone lists every state of that order; keyset pagination (nextCursor)",
           "request": {
             "method": "GET",
             "header": [],
@@ -4347,10 +4347,15 @@
                   "key": "cursor",
                   "value": "",
                   "disabled": true
+                },
+                {
+                  "key": "since",
+                  "value": "",
+                  "disabled": true
                 }
               ]
             },
-            "description": "Payment claims with counts by state and a total for the filter: the OPEN queue oldest first (the default), the resolved ones newest first; orderCode alone lists every state of that order; keyset pagination (nextCursor)",
+            "description": "Payment claims with counts by state, a total for the filter and newSince (claims of any state filed after `since`, for the site's summary e-mail): the OPEN queue oldest first (the default), the resolved ones newest first; orderCode alone lists every state of that order; keyset pagination (nextCursor)",
             "auth": {
               "type": "bearer",
               "bearer": [

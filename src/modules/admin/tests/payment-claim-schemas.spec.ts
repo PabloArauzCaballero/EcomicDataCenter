@@ -11,6 +11,7 @@ const valid = {
   planCode: 'analista',
   billingPeriod: 'MONTHLY',
   operationNumber: ' 1234 5678 ',
+  serviceInquiryId: '71000000-0000-4000-8000-0000000000aa',
 };
 
 describe('claim creation', () => {
@@ -23,7 +24,8 @@ describe('claim creation', () => {
       paidAt: null,
       amountBob: null,
       subscriberAccountId: null,
-      serviceInquiryId: null,
+      serviceInquiryId: '71000000-0000-4000-8000-0000000000aa',
+      origin: null,
     });
   });
 
@@ -35,13 +37,35 @@ describe('claim creation', () => {
       amountBob: 150,
       subscriberAccountId: '9a7c2f10-1b2c-4d3e-8f40-5a6b7c8d9e0f',
       serviceInquiryId: null,
+      origin: ' 203.0.113.0/24 ',
     });
+    expect(parsed.origin).toBe('203.0.113.0/24');
     expect(parsed.paidAt?.toISOString()).toBe(when);
     expect(parsed.amountBob).toBe(150);
     expect(parsed.serviceInquiryId).toBeNull();
     expect(
       claimCreationSchema.parse({ ...valid, paidAt: null, amountBob: null }).paidAt,
     ).toBeNull();
+  });
+
+  it('refuses a claim with neither an account nor an inquiry to anchor it', () => {
+    const anonymous = Object.fromEntries(
+      Object.entries(valid).filter(([name]) => name !== 'serviceInquiryId'),
+    );
+    expect(claimCreationSchema.safeParse(anonymous).success).toBe(false);
+    expect(
+      claimCreationSchema.safeParse({
+        ...anonymous,
+        serviceInquiryId: null,
+        subscriberAccountId: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      claimCreationSchema.safeParse({
+        ...anonymous,
+        subscriberAccountId: '9a7c2f10-1b2c-4d3e-8f40-5a6b7c8d9e0f',
+      }).success,
+    ).toBe(true);
   });
 
   it.each([
@@ -85,6 +109,10 @@ describe('claim queries', () => {
     expect(claimListQuerySchema.parse({ status: 'OPEN', pageSize: '100' }).pageSize).toBe(100);
     expect(claimListQuerySchema.safeParse({ pageSize: '101' }).success).toBe(false);
     expect(claimListQuerySchema.safeParse({ status: 'PAID' }).success).toBe(false);
+    expect(claimListQuerySchema.parse({ since: '2026-12-06T10:00:00Z' }).since).toBe(
+      '2026-12-06T10:00:00Z',
+    );
+    expect(claimListQuerySchema.safeParse({ since: 'ayer' }).success).toBe(false);
   });
 });
 

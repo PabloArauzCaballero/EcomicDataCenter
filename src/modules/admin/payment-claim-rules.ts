@@ -119,32 +119,72 @@ export function claimAmountMatches(
 /* ----------------------------------------------------------------- limits */
 
 /**
- * What the core keeps in check by itself. The site limits «ya pagué» per IP
- * and per account (5 a day) at its own edge; these are the core's backstops, so
- * a leaked site credential or a bug in the site cannot bury the operator.
+ * What the core keeps in check by itself, in separate buckets so that one kind
+ * of caller cannot starve another. The site limits «ya pagué» per IP and per
+ * account (5 a day) at its own edge; these are the core's backstops.
+ *
+ * A claim must be anchored to a real row the core holds, an account or an
+ * inquiry (see `claimIsAnchored`): the order code itself is the site's and the
+ * core cannot look it up. A claim of an account has no global cap at all, only
+ * its account's; one without an account (an order that exists before the
+ * account) goes in its own bucket, small, per origin (the network prefix the
+ * site passes) and per inquiry, so filling that bucket never blocks a customer
+ * with an account.
  */
 export const CLAIM_LIMITS = {
-  /** Claims one account may have waiting at once. */
-  openPerAccount: 3,
   /** Claims filed for one order code in a rolling 24 hours, rejected ones included. */
   perOrderPerDay: 5,
-  /** Claims waiting in the whole queue. */
-  openInQueue: 500,
+  /** Claims one account may have waiting at once. */
+  openPerAccount: 3,
+  /** Claims without an account that one inquiry may have waiting. */
+  openPerInquiry: 3,
+  /** Claims without an account that one origin may have waiting. */
+  openPerOrigin: 10,
+  /** Claims without an account waiting in the whole queue: the bucket's own cap. */
+  openWithoutAccount: 100,
 } as const;
 
-export type ClaimLimitReason = 'ACCOUNT_OPEN_LIMIT' | 'ORDER_DAILY_LIMIT' | 'QUEUE_FULL';
+export type ClaimLimitReason =
+  | 'ORDER_DAILY_LIMIT'
+  | 'ACCOUNT_OPEN_LIMIT'
+  | 'INQUIRY_OPEN_LIMIT'
+  | 'ORIGIN_OPEN_LIMIT'
+  | 'NO_ACCOUNT_BUCKET_FULL';
 
 export interface ClaimCounts {
-  readonly openForAccount: number;
   readonly filedForOrderInDay: number;
-  readonly openInQueue: number;
+  readonly openForAccount: number;
+  readonly openForInquiry: number;
+  readonly openForOrigin: number;
+  readonly openWithoutAccount: number;
 }
 
-/** Which limit a new claim would exceed, or null. */
-export function claimLimitReason(counts: ClaimCounts): ClaimLimitReason | null {
-  if (counts.openInQueue >= CLAIM_LIMITS.openInQueue) return 'QUEUE_FULL';
+/** A claim needs an account or an inquiry the core holds; null for both is refused. */
+export function claimIsAnchored(anchor: {
+  readonly subscriberAccountId: string | null;
+  readonly serviceInquiryId: string | null;
+}): boolean {
+  return anchor.subscriberAccountId !== null || anchor.serviceInquiryId !== null;
+}
+
+/** An origin as it is stored: lowercase, trimmed, bounded; null when the site passes none. */
+export function normalizeOrigin(origin: string | null): string | null {
+  const text = (origin ?? '').normalize('NFKC').trim().toLowerCase();
+  return text.length === 0 ? null : text.slice(0, 64);
+}
+
+/** Which limit a new claim would exceed, or null. `hasAccount` picks the bucket. */
+export function claimLimitReason(
+  counts: ClaimCounts,
+  hasAccount: boolean,
+): ClaimLimitReason | null {
   if (counts.filedForOrderInDay >= CLAIM_LIMITS.perOrderPerDay) return 'ORDER_DAILY_LIMIT';
-  if (counts.openForAccount >= CLAIM_LIMITS.openPerAccount) return 'ACCOUNT_OPEN_LIMIT';
+  if (hasAccount) {
+    return counts.openForAccount >= CLAIM_LIMITS.openPerAccount ? 'ACCOUNT_OPEN_LIMIT' : null;
+  }
+  if (counts.openWithoutAccount >= CLAIM_LIMITS.openWithoutAccount) return 'NO_ACCOUNT_BUCKET_FULL';
+  if (counts.openForOrigin >= CLAIM_LIMITS.openPerOrigin) return 'ORIGIN_OPEN_LIMIT';
+  if (counts.openForInquiry >= CLAIM_LIMITS.openPerInquiry) return 'INQUIRY_OPEN_LIMIT';
   return null;
 }
 

@@ -32,6 +32,9 @@ import type { MigrationContext } from '../migration.types';
  *   trigger refuses any change to a resolved claim). The columns that say how it
  *   was resolved (`resolved_at`, `resolved_by`, `subscriber_payment_id` or
  *   `rejection_reason`) are tied to the status by a CHECK.
+ * - `origin_key`: the network prefix the site passes, only to bound the claims
+ *   that have no account (their own bucket, see `CLAIM_LIMITS`). It is not an
+ *   identity and is never shown back to the site.
  * - `duplicate_of_payment_id` / `duplicate_of_claim_id`: set when the claim is
  *   filed if its operation key was already held by a payment that stands or by
  *   another OPEN or VERIFIED claim. The claim is accepted all the same so the
@@ -72,6 +75,7 @@ CREATE TABLE operations.subscriber_payment_claim (
   operation_number text NOT NULL,
   operation_key text NOT NULL,
   paid_at timestamptz,
+  origin_key text,
   status text NOT NULL DEFAULT 'OPEN',
   rejection_reason text,
   claimed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -92,6 +96,8 @@ CREATE TABLE operations.subscriber_payment_claim (
     CHECK (char_length(operation_number) BETWEEN 6 AND 64),
   CONSTRAINT ck_subscriber_payment_claim_operation_key
     CHECK (char_length(operation_key) BETWEEN 6 AND 32 AND operation_key ~ '^[a-z0-9]+$'),
+  CONSTRAINT ck_subscriber_payment_claim_origin_key
+    CHECK (origin_key IS NULL OR char_length(origin_key) BETWEEN 1 AND 64),
   CONSTRAINT ck_subscriber_payment_claim_status
     CHECK (status IN ('OPEN', 'VERIFIED', 'REJECTED')),
   CONSTRAINT ck_subscriber_payment_claim_resolution CHECK (
@@ -119,6 +125,9 @@ CREATE INDEX ix_subscriber_payment_claim_order_code
   ON operations.subscriber_payment_claim (order_code, claimed_at DESC);
 CREATE INDEX ix_subscriber_payment_claim_operation_key
   ON operations.subscriber_payment_claim (operation_key);
+CREATE INDEX ix_subscriber_payment_claim_open_without_account
+  ON operations.subscriber_payment_claim (origin_key, service_inquiry_id)
+  WHERE status = 'OPEN' AND subscriber_account_id IS NULL;
 CREATE INDEX ix_subscriber_payment_claim_subscriber_account_id
   ON operations.subscriber_payment_claim (subscriber_account_id) WHERE subscriber_account_id IS NOT NULL;
 

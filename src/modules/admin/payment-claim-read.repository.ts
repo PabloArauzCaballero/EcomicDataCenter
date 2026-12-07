@@ -48,11 +48,15 @@ export class PaymentClaimReadRepository {
    * first (the operator works the longest wait first); the resolved ones newest
    * first. `total` counts what matches the filter, `counts` is by state over the
    * whole table. With an `orderCode` and no status every state is listed.
+   * `newSince` is how many claims of any state were filed after `since` (null
+   * without it): what the site needs to send one summary e-mail to the operator
+   * instead of one per claim.
    */
   async list(query: ClaimListQuery): Promise<{
     rows: ClaimRow[];
     total: number;
     counts: Record<ClaimStatus, number>;
+    newSince: number | null;
   }> {
     const status = query.status ?? (query.orderCode ? null : 'OPEN');
     const ascending = status === 'OPEN';
@@ -93,6 +97,15 @@ export class PaymentClaimReadRepository {
     );
     const counts: Record<ClaimStatus, number> = { OPEN: 0, VERIFIED: 0, REJECTED: 0 };
     for (const row of byStatus) counts[row.status] = row.total;
-    return { rows, total: totals?.total ?? 0, counts };
+    let newSince: number | null = null;
+    if (query.since !== undefined) {
+      const [fresh] = await this.writer.query<{ total: number }>(
+        `SELECT count(*)::int AS total FROM operations.subscriber_payment_claim
+          WHERE claimed_at > CAST(:since AS timestamptz)`,
+        { type: QueryTypes.SELECT, replacements: { since: query.since } },
+      );
+      newSince = fresh?.total ?? 0;
+    }
+    return { rows, total: totals?.total ?? 0, counts, newSince };
   }
 }

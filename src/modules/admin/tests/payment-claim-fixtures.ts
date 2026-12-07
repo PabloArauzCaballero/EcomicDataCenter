@@ -53,7 +53,13 @@ interface FilingState {
   readonly open?: { id: string; key: string; claimed_at: Date };
   /** Another claim wins the insert race: the insert answers nothing, then the open claim appears. */
   readonly loseTheRace?: boolean;
-  readonly counts?: { open_in_queue: number; filed_for_order: number; open_for_account: number };
+  readonly counts?: {
+    filed_for_order: number;
+    open_for_account: number;
+    open_for_inquiry: number;
+    open_for_origin: number;
+    open_without_account: number;
+  };
   readonly evidence?: { payment_id: string | null; claim_id: string | null };
   readonly missingAccount?: boolean;
   readonly missingInquiry?: boolean;
@@ -77,8 +83,16 @@ export function filingWriter(state: FilingState = {}) {
       }
       return [];
     }
-    if (sql.includes('open_in_queue')) {
-      return [state.counts ?? { open_in_queue: 0, filed_for_order: 0, open_for_account: 0 }];
+    if (sql.includes('open_without_account')) {
+      return [
+        state.counts ?? {
+          filed_for_order: 0,
+          open_for_account: 0,
+          open_for_inquiry: 0,
+          open_for_origin: 0,
+          open_without_account: 0,
+        },
+      ];
     }
     if (sql.includes('AS payment_id')) {
       return [state.evidence ?? { payment_id: null, claim_id: null }];
