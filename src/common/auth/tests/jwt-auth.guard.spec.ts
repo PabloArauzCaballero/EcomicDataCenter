@@ -128,8 +128,8 @@ describe('JwtAuthGuard', () => {
 
   describe('shared collector key next to an identity provider (ADR 0016)', () => {
     const ingestionRoute = createReflector(true);
-    const guardFor = (route: Reflector, key: string | undefined = COLLECTOR_KEY): JwtAuthGuard =>
-      createGuard('jwks', key, false, route);
+    const guardFor = (route: Reflector, key: string | null = COLLECTOR_KEY): JwtAuthGuard =>
+      createGuard('jwks', key ?? undefined, false, route);
 
     it('admits the collector key on a route marked for ingestion, with the narrow identity', async () => {
       const request = requestWith(`Bearer ${COLLECTOR_KEY}`);
@@ -158,7 +158,7 @@ describe('JwtAuthGuard', () => {
       const request = requestWith(`Bearer ${COLLECTOR_KEY}`);
 
       await expect(
-        guardFor(ingestionRoute, undefined).canActivate(createContext(request)),
+        guardFor(ingestionRoute, null).canActivate(createContext(request)),
       ).rejects.toThrow('Authentication provider is not configured');
     });
 

@@ -13,6 +13,7 @@ import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
 import type { AdminEnvelope } from './admin.envelope';
 import { DeploymentIdentity } from './deployment-identity';
 import { INVITE_WINDOW_HOURS } from './subscriber-invite-limit';
+import { holdUntilFloor } from './subscriber-invite-timing';
 import { SubscriberMemberRepository } from './subscriber-member.repository';
 import { SubscriberSignInService } from './subscriber-sign-in.service';
 import { answer } from './subscription-envelope';
@@ -76,6 +77,7 @@ export class SiteSubscriberMembersController {
     @RequestId() requestId: string,
   ): Promise<AdminEnvelope<unknown>> {
     const id = params.subscriberAccountId;
+    const startedAt = Date.now();
     const token = issueToken();
     const result = await this.members.add(id, body, storedForm(token));
     if (result.outcome === 'NO_ACCOUNT') throw new NotFoundError('Subscriber account', id);
@@ -100,6 +102,9 @@ export class SiteSubscriberMembersController {
         windowHours: INVITE_WINDOW_HOURS,
       });
     }
+    // The two outcomes that depend on the address leave only after the same
+    // floor, so their different database work cannot be timed.
+    await holdUntilFloor(startedAt);
     // CREATED and EMAIL_IN_USE answer alike. Saying that the address already
     // belongs to a customer would let any signed-in owner test which e-mails
     // are clients; when it does, `token` is a decoy that was never stored.

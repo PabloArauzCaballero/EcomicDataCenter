@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { applyHttpAuthRules } from './http-auth-rules';
 
 const booleanFromString = z
   .enum(['true', 'false'])
@@ -83,21 +84,13 @@ const environmentShape = z
     // `agent_key` authenticates one hosted collector with a shared secret when
     // no identity provider exists. It grants the ingestion role alone; see ADR
     // 0016 for the boundary that makes a single long-lived credential tolerable.
-    //
     // The default is `jwks`, so a deployment that forgets the variable fails to
-    // boot ("AUTH_JWKS_URI is required") instead of opening every route. The
-    // subscription and billing routes are always mounted (they live in the admin
-    // module), so `disabled` -- which impersonates every role, including the
-    // ones that record payments -- is never a safe default anywhere a second
-    // machine can reach the port. See ALLOW_INSECURE_AUTH_FOR_LOCAL below.
+    // boot instead of opening every route: `disabled` impersonates every role.
     AUTH_MODE: z.enum(['disabled', 'jwks', 'agent_key']).default('jwks'),
     /**
-     * The explicit opt-in that makes `AUTH_MODE=disabled` bootable.
-     *
-     * Valid only with NODE_ENV=development or test: it exists for a workstation
-     * or the CI runner, never for a server. A deployment platform that ships
-     * `AUTH_MODE=disabled` as a leftover default now stops at boot instead of
-     * serving payment and account routes to anyone who reaches the port.
+     * The explicit opt-in that makes `AUTH_MODE=disabled` bootable: a workstation
+     * or CI runner only (NODE_ENV development/test, no hosting-platform variables,
+     * loopback APP_HOST; see `insecure-auth-gate.ts`), never a server.
      */
     ALLOW_INSECURE_AUTH_FOR_LOCAL: booleanFromString,
     // Long enough that guessing is not a threat model. Never logged: Pino
@@ -263,165 +256,21 @@ const environmentShape = z
     }
   });
 
-type RawEnvironment = z.infer<typeof environmentShape>;
-type RuleContext = z.core.$RefinementCtx<RawEnvironment>;
+export type RawEnvironment = z.infer<typeof environmentShape>;
+export type RuleContext = z.core.$RefinementCtx<RawEnvironment>;
 
-const LOOPBACK_HOSTNAMES = new Set(['localhost', '::1', '[::1]']);
-
-/** Whether a bind address or URL host only answers to the machine itself. */
-export function isLoopbackHost(host: string): boolean {
-  const normalised = host.trim().toLowerCase();
-  return LOOPBACK_HOSTNAMES.has(normalised) || /^127(\.\d{1,3}){3}$/u.test(normalised);
-}
-
-// Variables a hosting platform injects into the containers it runs. Any of them
-// is evidence that the process is a deployment, whatever NODE_ENV says: Coolify
-// runs this service with NODE_ENV=development, so that value alone proves
-// nothing about whether anyone else can reach the port.
-const HOSTING_MARKER_PREFIXES = ['COOLIFY_', 'SERVICE_FQDN_', 'SERVICE_URL_'];
-const HOSTING_MARKER_NAMES = [
-  'RENDER',
-  'FLY_APP_NAME',
-  'K_SERVICE',
-  'DYNO',
-  'KUBERNETES_SERVICE_HOST',
-  'RAILWAY_ENVIRONMENT',
-  'VERCEL',
-];
-
-/** The name of the first variable that shows the process runs on a hosting platform. */
-export function findHostingMarker(source: NodeJS.ProcessEnv): string | undefined {
-  const present = (name: string): boolean => (source[name] ?? '') !== '';
-  return (
-    HOSTING_MARKER_NAMES.find(present) ??
-    Object.keys(source).find(
-      (name) => HOSTING_MARKER_PREFIXES.some((prefix) => name.startsWith(prefix)) && present(name),
-    )
-  );
-}
-
-/**
- * Why `AUTH_MODE=disabled` must not boot here even though the opt-in is set, or
- * `undefined` when this really is a workstation or a CI runner.
- *
- * The opt-in is only meaningful when NODE_ENV is development or test (checked
- * by the caller), and it now also needs the absence of any sign of a deployment:
- * no hosting-platform variables, and a loopback bind address. A container that
- * must listen on every interface (the local Docker stack) says so explicitly
- * with ALLOW_INSECURE_AUTH_NON_LOOPBACK=true, which `yarn local:env` writes and
- * no deployment file declares.
- */
-export function insecureAuthRefusal(
-  environment: Pick<RawEnvironment, 'APP_HOST'>,
-  source: NodeJS.ProcessEnv,
-): string | undefined {
-  const marker = findHostingMarker(source);
-  if (marker) {
-    return `${marker} is set: this looks like a hosting platform, where AUTH_MODE=disabled is never allowed`;
-  }
-  if (
-    !isLoopbackHost(environment.APP_HOST) &&
-    source['ALLOW_INSECURE_AUTH_NON_LOOPBACK'] !== 'true'
-  ) {
-    return (
-      `APP_HOST=${environment.APP_HOST} is reachable from other machines; ` +
-      'AUTH_MODE=disabled needs a loopback APP_HOST (127.0.0.1)'
-    );
-  }
-  return undefined;
-}
-
-function parseUrl(value: string): URL | undefined {
-  try {
-    return new URL(value);
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Rules for a process that answers HTTP requests: how a caller proves who it
- * is. Batch commands (migrate, seeds, refresh-*) never authenticate anyone and
- * so do not run these, which is what lets `migrate` boot on a host where the
- * identity provider variables are not injected.
- */
-function applyHttpAuthRules(environment: RawEnvironment, context: RuleContext): void {
-  if (environment.AUTH_MODE === 'disabled') {
-    if (environment.NODE_ENV === 'production') {
-      context.addIssue({
-        code: 'custom',
-        path: ['AUTH_MODE'],
-        message: 'AUTH_MODE=disabled is forbidden in production',
-      });
-    } else if (!environment.ALLOW_INSECURE_AUTH_FOR_LOCAL) {
-      // The subscription module is always mounted, and `disabled` hands every
-      // caller the roles that record payments and read customers.
-      context.addIssue({
-        code: 'custom',
-        path: ['AUTH_MODE'],
-        message:
-          'AUTH_MODE=disabled leaves the subscription and payment routes open to any caller; ' +
-          'use AUTH_MODE=jwks (AUTH_JWKS_URI, AUTH_ISSUER, AUTH_AUDIENCE), or on a local ' +
-          'workstation set ALLOW_INSECURE_AUTH_FOR_LOCAL=true',
-      });
-    } else {
-      const refusal = insecureAuthRefusal(environment, process.env);
-      if (refusal) {
-        context.addIssue({
-          code: 'custom',
-          path: ['ALLOW_INSECURE_AUTH_FOR_LOCAL'],
-          message: `ALLOW_INSECURE_AUTH_FOR_LOCAL is not honoured here: ${refusal}`,
-        });
-      }
-    }
-  }
-  if (environment.AUTH_MODE === 'agent_key' && !environment.AGENT_INGESTION_KEY) {
-    context.addIssue({
-      code: 'custom',
-      path: ['AGENT_INGESTION_KEY'],
-      message: 'AUTH_MODE=agent_key requires a shared key of at least 32 characters',
-    });
-  }
-  if (environment.AUTH_MODE === 'jwks') {
-    for (const key of ['AUTH_JWKS_URI', 'AUTH_ISSUER', 'AUTH_AUDIENCE'] as const) {
-      if (!environment[key]) {
-        context.addIssue({ code: 'custom', path: [key], message: `${key} is required` });
-      }
-    }
-    if (environment.AUTH_JWKS_URI) {
-      const jwksUrl = parseUrl(environment.AUTH_JWKS_URI);
-      // The signing keys travel over this connection: whoever can rewrite it
-      // chooses which tokens the core trusts. Plain http is for the machine
-      // itself, or for a non-production network the operator controls.
-      if (
-        jwksUrl?.protocol === 'http:' &&
-        environment.NODE_ENV === 'production' &&
-        !isLoopbackHost(jwksUrl.hostname)
-      ) {
-        context.addIssue({
-          code: 'custom',
-          path: ['AUTH_JWKS_URI'],
-          message: 'AUTH_JWKS_URI must be https:// in production (http:// is for loopback only)',
-        });
-      }
-    }
-  }
-}
-
-// Resolved once, here, so every consumer reads a single listening port and no
-// caller has to remember which variable the current host happens to use.
+// Resolved once, here, so every consumer reads a single listening port.
 function resolvePort(environment: RawEnvironment) {
   return { ...environment, APP_PORT: environment.PORT ?? environment.APP_PORT };
 }
 
-/** The configuration of the HTTP server: base rules plus how callers authenticate. */
+/** The HTTP server: the shared rules plus how its callers authenticate. */
 const environmentSchema = environmentShape.superRefine(applyHttpAuthRules).transform(resolvePort);
 
 /**
- * The configuration of a batch command (migrate, seeds, refresh-*, report
- * scripts). Same variables and the same safety rules, minus the request
- * authentication ones: a command that serves no request must not fail to start
- * because AUTH_JWKS_URI is missing, since a failed `migrate` stops the API.
+ * A batch command (migrate, seeds, refresh-*, scripts): the same variables and
+ * safety rules without request authentication, so a missing AUTH_JWKS_URI cannot
+ * fail a `migrate` and with it the deployment of the API.
  */
 const batchEnvironmentSchema = environmentShape.transform(resolvePort);
 
@@ -430,19 +279,13 @@ export type Environment = z.infer<typeof environmentSchema>;
 let cachedEnvironment: Environment | undefined;
 let cachedBatchEnvironment: Environment | undefined;
 
-/**
- * Validates process environment once and returns a typed immutable configuration
- * for the HTTP server, including how its callers authenticate.
- */
+/** Validates process environment once: the HTTP server's configuration, auth included. */
 export function getEnvironment(): Environment {
   cachedEnvironment ??= Object.freeze(environmentSchema.parse(process.env));
   return cachedEnvironment;
 }
 
-/**
- * The same configuration for a batch command, without the request-authentication
- * requirements (AUTH_JWKS_URI, AUTH_ISSUER, AUTH_AUDIENCE, AGENT_INGESTION_KEY).
- */
+/** The same configuration for a batch command, without AUTH_JWKS_URI/ISSUER/AUDIENCE or the key. */
 export function getBatchEnvironment(): Environment {
   cachedBatchEnvironment ??= Object.freeze(batchEnvironmentSchema.parse(process.env));
   return cachedBatchEnvironment;
