@@ -28,6 +28,22 @@ describe('the site’s read of a claim', () => {
     expect(calls[0]?.sql).toContain('c.subscriber_account_id = CAST(:account AS uuid)');
   });
 
+  it('also reads the claim filed before the account, through the inquiry the account was opened from', async () => {
+    const { reads, calls } = readerOver([claimRow({ subscriber_account_id: null })]);
+    await reads.latestForOrder(ORDER, { subscriberAccountId: ACCOUNT_ID });
+    // The link is the account's own row, bound to the account the caller names and nothing else.
+    expect(calls[0]?.sql).toContain(
+      'SELECT a.service_inquiry_id FROM operations.subscriber_account a',
+    );
+    expect(calls[0]?.sql).toContain('a.subscriber_account_id = CAST(:account AS uuid)');
+    expect(calls[0]?.sql).toContain('c.subscriber_account_id IS NULL');
+    expect(calls[0]?.replacements).toEqual({
+      orderCode: ORDER,
+      account: ACCOUNT_ID,
+      inquiry: null,
+    });
+  });
+
   it('asks only for claims without an account of the named inquiry when it names no account', async () => {
     const { reads, calls } = readerOver([claimRow({ subscriber_account_id: null })]);
     await reads.latestForOrder(ORDER, { serviceInquiryId: INQUIRY });

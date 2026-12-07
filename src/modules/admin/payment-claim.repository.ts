@@ -70,7 +70,8 @@ export class PaymentClaimRepository {
       await this.assertReferencedRowsExist(transaction, claim);
       await this.lockBuckets(transaction, claim);
       const open = await this.openClaimOf(transaction, claim.orderCode);
-      if (open) throw alreadyOpenError(open, key, claim);
+      if (open)
+        throw alreadyOpenError(open, key, claim, await this.inquiryOf(transaction, claim, open));
       await this.assertWithinLimits(transaction, claim);
       const evidence = await this.duplicateEvidence(transaction, key);
       const inserted = await this.writer.query<{ id: string }>(
@@ -109,7 +110,12 @@ export class PaymentClaimRepository {
       if (!created) {
         // Lost a race with another filing of the same order: answer as its duplicate.
         const winner = await this.openClaimOf(transaction, claim.orderCode);
-        throw alreadyOpenError(winner, key, claim);
+        throw alreadyOpenError(
+          winner,
+          key,
+          claim,
+          await this.inquiryOf(transaction, claim, winner),
+        );
       }
       return created.id;
     });
@@ -139,6 +145,24 @@ export class PaymentClaimRepository {
       );
       if (found.length === 0) throw new NotFoundError('Service inquiry', claim.serviceInquiryId);
     }
+  }
+
+  /**
+   * The inquiry the filing account was opened from, read only when it can matter:
+   * the order's open claim has no account yet and the filing names one.
+   */
+  private async inquiryOf(
+    transaction: Transaction,
+    claim: ClaimCreation,
+    open: OpenClaim | null,
+  ): Promise<string | null> {
+    if (open === null || open.accountId !== null || claim.subscriberAccountId === null) return null;
+    const rows = await this.writer.query<{ inquiry_id: string | null }>(
+      `SELECT service_inquiry_id::text AS inquiry_id FROM operations.subscriber_account
+        WHERE subscriber_account_id = CAST(:id AS uuid)`,
+      { type: QueryTypes.SELECT, transaction, replacements: { id: claim.subscriberAccountId } },
+    );
+    return rows[0]?.inquiry_id ?? null;
   }
 
   private async openClaimOf(

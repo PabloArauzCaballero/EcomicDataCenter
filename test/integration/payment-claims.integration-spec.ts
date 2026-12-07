@@ -655,6 +655,44 @@ describeIntegration('payment claims', () => {
       expect(await services.reads.latestForOrder(ORDER_ONE, { serviceInquiryId: inquiry })).toBeNull();
     });
 
+    it('shows the claim filed before the account to the account opened from that inquiry, and to nobody else', async () => {
+      const inquiry = await openInquiry(migrator, 'u');
+      const loose = await file({
+        orderCode: ORDER_TWO,
+        subscriberAccountId: null,
+        serviceInquiryId: inquiry,
+        origin: ORIGIN_A,
+      });
+      // The account exists but was not opened from this inquiry: nothing.
+      expect(await services.reads.latestForOrder(ORDER_TWO, { subscriberAccountId: FIRST })).toBeNull();
+      // The operator opens the account from the inquiry, while the claim still waits.
+      await migrator.query(
+        'UPDATE operations.subscriber_account SET service_inquiry_id = :inquiry WHERE subscriber_account_id = :id',
+        { replacements: { inquiry, id: FIRST } },
+      );
+      const seen = await services.reads.latestForOrder(ORDER_TWO, { subscriberAccountId: FIRST });
+      expect(idOf(seen!)).toBe(idOf(loose));
+      expect(seen?.status).toBe('OPEN');
+      // The claim itself did not change (no account written), and another account still sees nothing.
+      expect(await claimState(migrator, idOf(loose))).toMatchObject({ subscriber_account_id: null });
+      expect(await services.reads.latestForOrder(ORDER_TWO, { subscriberAccountId: SECOND })).toBeNull();
+      // Filing over it by that account gets the details of its own claim, not a bare 409.
+      await expect(
+        file({ orderCode: ORDER_TWO, subscriberAccountId: FIRST, operationNumber: '8765 4321' }),
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        details: { reason: 'CLAIM_ALREADY_OPEN', claimId: idOf(loose) },
+      });
+      // The other account gets the bare 409.
+      const bare = await file({
+        orderCode: ORDER_TWO,
+        subscriberAccountId: SECOND,
+        operationNumber: '8765 4321',
+      }).catch((error: unknown) => error);
+      expect(bare).toMatchObject({ statusCode: 409, details: { reason: 'CLAIM_ALREADY_OPEN' } });
+      expect((bare as { details: object }).details).toEqual({ reason: 'CLAIM_ALREADY_OPEN' });
+    });
+
     it('does not tell a stranger anything about an open claim when it tries to file over it', async () => {
       const mine = await file({ subscriberAccountId: FIRST });
       const inquiry = await openInquiry(migrator, 's');
