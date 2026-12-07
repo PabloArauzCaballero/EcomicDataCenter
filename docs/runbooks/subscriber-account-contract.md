@@ -25,8 +25,8 @@ Respuesta de éxito: **202 Accepted**, siempre con el mismo cuerpo, exista o no 
 ```
 
 - `inviteToken` es **real** si se creó el miembro (sirve en `POST .../activations`); es un **señuelo
-  aleatorio nunca guardado** si el correo ya es cliente (titular o miembro activo). Son
-  indistinguibles; el tablero envía la invitación con ese token en los dos casos. En el caso señuelo el
+  aleatorio nunca guardado** si el correo ya es cliente (titular o miembro activo). La respuesta HTTP es
+  idéntica en los dos casos; el tablero envía la invitación con ese token en los dos casos. En el caso señuelo el
   destinatario recibe un enlace que no abre nada.
 - Ya **no** hay `member`, `activationToken` ni `activationExpiresAt` en esta respuesta. Para mostrar al
   miembro, el tablero lee `GET .../members` después.
@@ -56,7 +56,7 @@ El tablero debe distinguir 409 de 429 y de 422; antes trataba todo no-409 como `
 
 Límite de invitaciones (sin migración nueva): cuenta los miembros creados o reinstalados en las
 últimas 24 h (`created_at`, durable) y, además, los intentos en memoria por proceso (incluidos los
-señuelo, que no crean fila). Se evalúa **antes** de mirar el correo, de modo que no revela nada de él.
+señuelo, que no crean fila). Se evalúa **antes** de mirar el correo, de modo que esas respuestas no dependen del correo.
 La clave del contador es el `subscriber_account_id::text` que devuelve el SELECT con bloqueo (forma
 canónica de Postgres), no el texto de la ruta: el mismo UUID en mayúsculas o con llaves cuenta contra
 el mismo cupo.
@@ -65,6 +65,17 @@ Con varias réplicas del núcleo el tope efectivo sería `10 × réplicas` para 
 Misma regla de derecho vigente para crear llaves: `POST .../api-keys` responde 422 con
 `error.code = "ACCOUNT_NOT_ENTITLED"` (antes `BUSINESS_RULE_VIOLATION`; `details.reason` no cambia) y
 409 al llegar al límite de llaves del plan. `maxActiveKeys` es opcional y se ignora.
+
+### Riesgo residual aceptado (SEG-07)
+
+El diseño **reduce** la enumeración de correos, no la elimina. La respuesta HTTP es idéntica y hay un
+piso de tiempo, pero un titular autenticado puede inferir si un correo ya era cliente mirando
+`GET .../members` y los asientos libres: tras una invitación real el miembro aparece en el listado y
+ocupa un asiento; tras un señuelo no aparece. Cerrarlo exigiría una tabla de invitaciones pendientes
+(migración) y se descartó (decisión del orquestador, 2026-12-06). El riesgo queda acotado por el tope
+de 10 invitaciones por cuenta y 24 h, y por exigir derecho vigente. El mensaje de la interfaz del tablero
+debe ser neutro («si el correo puede invitarse, le llegará la invitación») y **no** prometer que no se
+revela si el correo ya es cliente.
 
 ## 2. Anotaciones para el tablero (no son cambios del núcleo)
 

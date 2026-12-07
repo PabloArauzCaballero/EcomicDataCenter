@@ -3402,7 +3402,7 @@
           "response": []
         },
         {
-          "name": "Invite a member. Answers 202 with the same body ({data: {accepted, inviteToken, inviteExpiresAt}}) whether or not the e-mail already belongs to a customer; 409 only when the plan has no seat left, 429 INVITE_RATE_LIMIT past ten invitations per account per 24 hours, 422 ACCOUNT_NOT_ENTITLED when the account has no right now",
+          "name": "Invite a member. Answers 202 with the same body ({data: {accepted, inviteToken, inviteExpiresAt}}) whether or not the e-mail already belongs to a customer (the HTTP answer does not tell; the member list still can); 409 only when the plan has no seat left, 429 INVITE_RATE_LIMIT past ten invitations per account per 24 hours, 422 ACCOUNT_NOT_ENTITLED when the account has no right now",
           "request": {
             "method": "POST",
             "header": [
@@ -3424,7 +3424,7 @@
                 "members"
               ]
             },
-            "description": "Invite a member. Answers 202 with the same body ({data: {accepted, inviteToken, inviteExpiresAt}}) whether or not the e-mail already belongs to a customer; 409 only when the plan has no seat left, 429 INVITE_RATE_LIMIT past ten invitations per account per 24 hours, 422 ACCOUNT_NOT_ENTITLED when the account has no right now",
+            "description": "Invite a member. Answers 202 with the same body ({data: {accepted, inviteToken, inviteExpiresAt}}) whether or not the e-mail already belongs to a customer (the HTTP answer does not tell; the member list still can); 409 only when the plan has no seat left, 429 INVITE_RATE_LIMIT past ten invitations per account per 24 hours, 422 ACCOUNT_NOT_ENTITLED when the account has no right now",
             "auth": {
               "type": "bearer",
               "bearer": [
