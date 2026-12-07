@@ -88,8 +88,17 @@ Respuesta de éxito: **202 Accepted**, siempre con el mismo cuerpo, exista o no 
   destinatario recibe un enlace que no abre nada.
 - Ya **no** hay `member`, `activationToken` ni `activationExpiresAt` en esta respuesta. Para mostrar al
   miembro, el tablero lee `GET .../members` después.
-- El tiempo de respuesta es similar (el camino señuelo ejecuta el mismo número de sentencias SQL);
-  la igualdad de tiempo es aproximada, no una garantía.
+- Igualdad de tiempo: la rama «ya es cliente» ejecuta la **misma secuencia de sentencias** que el alta
+  (INSERT de miembro, UPDATE y INSERT de token) pero como no-ops (`WHERE false`): mismos verbos y
+  número, sin escribir nada. Como una escritura real cuesta más (commit, E/S), el controlador además
+  retiene **toda** respuesta 202 hasta un piso fijo de 250 ms más un jitter acotado de 0 a 50 ms
+  (`subscriber-invite-timing.ts`). Se eligió el piso en vez de intentar igualar dos trabajos distintos
+  (no hay tabla de invitaciones descartables sin migración, ni cola de tareas posteriores); su coste es
+  una fracción de segundo en una operación rara y limitada. El piso queda muy por encima de la rama
+  más lenta; los errores 404/409/422/429 no dependen del correo y no se retienen.
+- **El tablero no debe depender del 409 para mostrar «correo en uso»**: ese caso ya no existe (responde
+  202). El mensaje de la interfaz debe ser neutro, p. ej. «si el correo puede invitarse, le llegará la
+  invitación». El 409 que queda significa únicamente `LIMIT_REACHED` (sin plaza).
 
 Respuestas de error (todas con `{ error: { code, message, details? }, requestId }` y ninguna depende
 de si el correo existe):
@@ -106,6 +115,9 @@ El tablero debe distinguir 409 de 429 y de 422; antes trataba todo no-409 como `
 Límite de invitaciones (sin migración nueva): cuenta los miembros creados o reinstalados en las
 últimas 24 h (`created_at`, durable) y, además, los intentos en memoria por proceso (incluidos los
 señuelo, que no crean fila). Se evalúa **antes** de mirar el correo, de modo que no revela nada de él.
+La clave del contador es el `subscriber_account_id::text` que devuelve el SELECT con bloqueo (forma
+canónica de Postgres), no el texto de la ruta: el mismo UUID en mayúsculas o con llaves cuenta contra
+el mismo cupo.
 Con varias réplicas del núcleo el tope efectivo sería `10 × réplicas` para los señuelo.
 
 Misma regla de derecho vigente para crear llaves: `POST .../api-keys` responde 422 con

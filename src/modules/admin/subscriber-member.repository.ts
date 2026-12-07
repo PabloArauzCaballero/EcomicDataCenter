@@ -90,13 +90,15 @@ export class SubscriberMemberRepository {
   ): Promise<MemberAddition> {
     return this.writer.transaction(async (transaction) => {
       const seats = await this.writer.query<{
+        account_key: string;
         active: string;
         invited_recently: string;
         plan_code: PlanCode;
         status: AccountStatus;
         paid_until: Date | null;
       }>(
-        `SELECT (SELECT COUNT(*) FROM operations.subscriber_member m
+        `SELECT a.subscriber_account_id::text AS account_key,
+                (SELECT COUNT(*) FROM operations.subscriber_member m
                   WHERE m.subscriber_account_id = a.subscriber_account_id
                     AND m.status = 'ACTIVE')::text AS active,
                 (SELECT COUNT(*) FROM operations.subscriber_member m
@@ -122,7 +124,9 @@ export class SubscriberMemberRepository {
       if (active >= maxMembers) return { outcome: 'LIMIT_REACHED', active, maxMembers } as const;
       if (
         Number(account.invited_recently) >= INVITES_PER_DAY ||
-        !this.attempts.tryRecord(subscriberAccountId, now.getTime())
+        // Keyed by the id as the database stores it, never as the caller wrote
+        // it: the same UUID in capitals or with braces is one account.
+        !this.attempts.tryRecord(account.account_key, now.getTime())
       ) {
         return { outcome: 'RATE_LIMITED', limit: INVITES_PER_DAY } as const;
       }
@@ -134,12 +138,13 @@ export class SubscriberMemberRepository {
         { type: QueryTypes.SELECT, transaction, replacements: { email: input.email } },
       );
       if (taken.some((row) => row.holder !== 'REMOVED')) {
-        // Nothing is written, but three statements still run (the insert and the
-        // two token statements a real invitation costs) so that the answer does
-        // not arrive measurably sooner than a real one.
-        for (let padding = 0; padding < 3; padding += 1) {
-          await this.writer.query('SELECT 1', { type: QueryTypes.SELECT, transaction });
-        }
+        // The same three statements a real invitation runs after the check (the
+        // member insert, the spending of earlier tokens, the token insert), as
+        // no-ops: the same verbs, the same count, nothing stored. They do not
+        // cost the same as real writes; the controller holds every answer to a
+        // fixed floor so that the remainder cannot be told apart (see
+        // `subscriber-invite-timing.ts`).
+        await this.rehearseInvitation(subscriberAccountId, input, token, transaction);
         return { outcome: 'EMAIL_IN_USE' } as const;
       }
       const member = await this.upsert(subscriberAccountId, input, transaction);
@@ -152,6 +157,38 @@ export class SubscriberMemberRepository {
       );
       return { outcome: 'CREATED', member } as const;
     });
+  }
+
+  /** Runs the statements of an invitation without changing anything. */
+  private async rehearseInvitation(
+    subscriberAccountId: string,
+    input: MemberCreation,
+    token: StoredToken,
+    transaction: Transaction,
+  ): Promise<void> {
+    const replacements = {
+      subscriberAccountId,
+      email: input.email,
+      fullName: input.fullName,
+      hash: token.hash,
+      expiresAt: token.expiresAt.toISOString(),
+    };
+    await this.writer.query(
+      `INSERT INTO operations.subscriber_member (subscriber_account_id, email, full_name)
+       SELECT CAST(:subscriberAccountId AS uuid), :email, :fullName WHERE false`,
+      { type: QueryTypes.INSERT, transaction, replacements },
+    );
+    await this.writer.query(`UPDATE operations.subscriber_token SET used_at = now() WHERE false`, {
+      type: QueryTypes.UPDATE,
+      transaction,
+    });
+    await this.writer.query(
+      `INSERT INTO operations.subscriber_token (
+         token_hash, subscriber_account_id, purpose, expires_at
+       ) SELECT :hash, CAST(:subscriberAccountId AS uuid), 'ACTIVATE', CAST(:expiresAt AS timestamptz)
+         WHERE false`,
+      { type: QueryTypes.INSERT, transaction, replacements },
+    );
   }
 
   /** Inserts the member, or reinstates the REMOVED row that holds its e-mail. */

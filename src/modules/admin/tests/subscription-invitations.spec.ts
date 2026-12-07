@@ -1,5 +1,10 @@
 import { HttpStatus } from '@nestjs/common';
 import { SiteSubscriberMembersController } from '../site-subscriber-members.controller';
+import {
+  INVITE_RESPONSE_FLOOR_MS,
+  INVITE_RESPONSE_JITTER_MS,
+  holdUntilFloor,
+} from '../subscriber-invite-timing';
 import { SubscriberMemberRepository } from '../subscriber-member.repository';
 import type { SubscriberSignInService } from '../subscriber-sign-in.service';
 import { issueToken } from '../subscription-secrets';
@@ -56,13 +61,17 @@ describe('inviting a member answers the same whoever the address belongs to (SEG
     expect(JSON.stringify(add.mock.calls[0])).not.toContain(sent);
   });
 
-  it('runs as many statements for an address that is a customer as for a new one, and writes nothing', async () => {
+  it('runs the same sequence of statement types for an address that is a customer and a new one, and writes nothing', async () => {
     const fresh = seatsWriter(0, []);
     const taken = seatsWriter(0, ['OWNER']);
     await new SubscriberMemberRepository(fresh.writer).add(ID, INVITE, issueToken());
     await new SubscriberMemberRepository(taken.writer).add(ID, INVITE, issueToken());
-    expect(taken.calls).toHaveLength(fresh.calls.length);
-    expect(taken.calls.some((call) => /^(INSERT|UPDATE)/u.test(call.sql))).toBe(false);
+    const verbs = (calls: Array<{ sql: string }>) => calls.map((call) => call.sql.split(/\s/u)[0]);
+    expect(verbs(taken.calls)).toEqual(verbs(fresh.calls));
+    // Every write of the decoy branch selects no row.
+    const writes = taken.calls.filter((call) => /^(INSERT|UPDATE)/u.test(call.sql));
+    expect(writes).toHaveLength(3);
+    for (const write of writes) expect(write.sql).toMatch(/WHERE false\s*$/u);
   });
 
   it('refuses an invitation from an account with no right now, before reading the e-mail', async () => {
@@ -134,6 +143,19 @@ describe('inviting a member answers the same whoever the address belongs to (SEG
       expect(result.outcome).toBe('EMAIL_IN_USE');
     });
 
+    it('counts the same account once whatever form its id arrives in', async () => {
+      const { writer } = seatsWriter(0, ['OWNER'], 'institucional');
+      const repository = new SubscriberMemberRepository(writer);
+      const forms = [ID, ID.toUpperCase(), `{${ID}}`];
+      const outcomes: string[] = [];
+      for (let attempt = 0; attempt < 11; attempt += 1) {
+        const form = forms[attempt % forms.length] as string;
+        outcomes.push((await repository.add(form, INVITE, issueToken())).outcome);
+      }
+      expect(outcomes.slice(0, 10)).toEqual(Array(10).fill('EMAIL_IN_USE'));
+      expect(outcomes[10]).toBe('RATE_LIMITED');
+    });
+
     it('keeps one account from using up another one', async () => {
       const { writer } = seatsWriter(0, ['OWNER'], 'institucional');
       const repository = new SubscriberMemberRepository(writer);
@@ -147,5 +169,37 @@ describe('inviting a member answers the same whoever the address belongs to (SEG
       );
       expect(other.outcome).toBe('EMAIL_IN_USE');
     });
+  });
+});
+
+describe('the answer floor that hides the work of each branch', () => {
+  it('waits out whatever is left of the floor plus jitter, and never waits twice', async () => {
+    const waits: number[] = [];
+    const wait = (milliseconds: number) => {
+      waits.push(milliseconds);
+      return Promise.resolve();
+    };
+    const options = { floorMs: 250, jitterMs: 50, random: () => 0.5, wait };
+    await holdUntilFloor(1_000, { ...options, now: () => 1_010 });
+    await holdUntilFloor(1_000, { ...options, now: () => 1_400 });
+    expect(waits).toEqual([265]);
+  });
+
+  it('answers a real invitation and a decoy one no sooner than the floor', async () => {
+    const add = jest
+      .fn()
+      .mockResolvedValueOnce({ outcome: 'CREATED', member: MEMBER })
+      .mockResolvedValueOnce({ outcome: 'EMAIL_IN_USE' });
+    const controller = new SiteSubscriberMembersController(
+      identity,
+      { add } as unknown as SubscriberMemberRepository,
+      {} as SubscriberSignInService,
+    );
+    for (let call = 0; call < 2; call += 1) {
+      const startedAt = Date.now();
+      await controller.add({ subscriberAccountId: ID }, INVITE, 'r');
+      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(INVITE_RESPONSE_FLOOR_MS - 5);
+    }
+    expect(INVITE_RESPONSE_JITTER_MS).toBeGreaterThan(0);
   });
 });

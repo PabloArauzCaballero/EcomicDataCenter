@@ -10,10 +10,14 @@ export function seatsWriter(
   planCode = 'profesional',
   account: { status?: string; paid_until?: Date | null; invited_recently?: number } = {},
 ) {
-  return fakeWriter((sql) => {
+  return fakeWriter((sql, replacements) => {
     if (sql.includes('FOR UPDATE OF a')) {
       return [
         {
+          // Postgres prints a uuid canonically, whatever form the caller sent.
+          account_key: String(replacements['subscriberAccountId'])
+            .replace(/[{}]/gu, '')
+            .toLowerCase(),
           active: String(active),
           invited_recently: String(account.invited_recently ?? 0),
           plan_code: planCode,
