@@ -10,6 +10,9 @@ import {
   claimServices,
   claimState,
   countClaimsWhere,
+  openInquiry,
+  operationNumberNumber,
+  orderCodeNumber,
   rejection,
   verification,
 } from './payment-claims.harness';
@@ -135,8 +138,10 @@ describeIntegration('payment claims', () => {
       expect(idOf(latest!)).toBe(idOf(again));
     });
 
-    it('files for an order whose account does not exist yet', async () => {
-      const row = await file({ subscriberAccountId: null });
+    it('files for an order whose account does not exist yet, anchored to its inquiry', async () => {
+      const inquiry = await openInquiry(migrator, 'a');
+      const row = await file({ subscriberAccountId: null, serviceInquiryId: inquiry });
+      expect(row.service_inquiry_id).toBe(inquiry);
       expect(row.subscriber_account_id).toBeNull();
       expect(row.account_email).toBeNull();
     });
@@ -200,6 +205,71 @@ describeIntegration('payment claims', () => {
       });
       // Another account is not affected.
       const other = await file({ orderCode: ORDER_FOUR, subscriberAccountId: SECOND, operationNumber: '66 12 34 56' });
+      expect(other.status).toBe('OPEN');
+    });
+    it('refuses a claim anchored to an inquiry or an account the core does not hold, touching nothing', async () => {
+      await expect(
+        file({ subscriberAccountId: null, serviceInquiryId: '71000000-0000-4000-8000-0000000000dd' }),
+      ).rejects.toMatchObject({ statusCode: 404 });
+      expect(() => claimInput({ subscriberAccountId: null })).toThrow();
+      expect(await countClaimsWhere(migrator)).toBe(0);
+    });
+
+    it('keeps the bucket of claims without an account apart: filling it never blocks a customer with one', async () => {
+      // One inquiry may have 3 claims waiting without an account.
+      const inquiry = await openInquiry(migrator, 'c');
+      for (let index = 0; index < 3; index += 1) {
+        await file({
+          orderCode: orderCodeNumber(index),
+          operationNumber: operationNumberNumber(index + 1),
+          subscriberAccountId: null,
+          serviceInquiryId: inquiry,
+        });
+      }
+      await expect(
+        file({
+          orderCode: orderCodeNumber(3),
+          operationNumber: operationNumberNumber(4),
+          subscriberAccountId: null,
+          serviceInquiryId: inquiry,
+        }),
+      ).rejects.toMatchObject({ statusCode: 429, details: { limit: 'INQUIRY_OPEN_LIMIT' } });
+      // A customer with an account is unaffected.
+      const mine = await file({
+        orderCode: orderCodeNumber(4),
+        operationNumber: operationNumberNumber(5),
+      });
+      expect(mine.status).toBe('OPEN');
+    });
+
+    it('bounds the claims without an account of one origin, and only that origin', async () => {
+      for (let index = 0; index < 10; index += 1) {
+        const inquiry = await openInquiry(migrator, `o${index}`);
+        await file({
+          orderCode: orderCodeNumber(index),
+          operationNumber: operationNumberNumber(index + 1),
+          subscriberAccountId: null,
+          serviceInquiryId: inquiry,
+          origin: '203.0.113.0/24',
+        });
+      }
+      const extra = await openInquiry(migrator, 'o-extra');
+      await expect(
+        file({
+          orderCode: orderCodeNumber(10),
+          operationNumber: operationNumberNumber(11),
+          subscriberAccountId: null,
+          serviceInquiryId: extra,
+          origin: '203.0.113.0/24',
+        }),
+      ).rejects.toMatchObject({ statusCode: 429, details: { limit: 'ORIGIN_OPEN_LIMIT' } });
+      const other = await file({
+        orderCode: orderCodeNumber(10),
+        operationNumber: operationNumberNumber(11),
+        subscriberAccountId: null,
+        serviceInquiryId: extra,
+        origin: '198.51.100.0/24',
+      });
       expect(other.status).toBe('OPEN');
     });
   });
@@ -348,7 +418,8 @@ describeIntegration('payment claims', () => {
     });
 
     it('needs an account: a claim without one is a clear 422 until the operator names it', async () => {
-      const claim = await file({ subscriberAccountId: null });
+      const inquiry = await openInquiry(migrator, 'b');
+      const claim = await file({ subscriberAccountId: null, serviceInquiryId: inquiry });
       await expect(
         services.resolution.verify(idOf(claim), verification(), 'operator'),
       ).rejects.toMatchObject({

@@ -43,7 +43,8 @@ export class PaymentClaimRepository {
   /**
    * Files a claim OPEN.
    *
-   * 409 CLAIM_ALREADY_OPEN when the order already has one open (whatever its
+   * The claim must name an account or an inquiry the core holds (the schema
+   * refuses it otherwise). 409 CLAIM_ALREADY_OPEN when the order already has one open (whatever its
    * operation number); 429 CLAIM_LIMIT_REACHED past the core's limits; 422
    * CLAIM_AMOUNT_MISMATCH when the site states an amount that is not the list
    * price; 404 for an account or an inquiry that does not exist. An operation
@@ -74,12 +75,12 @@ export class PaymentClaimRepository {
       const inserted = await this.writer.query<{ id: string }>(
         `INSERT INTO operations.subscriber_payment_claim (
            order_code, subscriber_account_id, service_inquiry_id, plan_code, billing_period,
-           list_price_bob, operation_number, operation_key, paid_at,
+           list_price_bob, operation_number, operation_key, paid_at, origin_key,
            duplicate_of_payment_id, duplicate_of_claim_id
          ) VALUES (
            :orderCode, CAST(:subscriberAccountId AS uuid), CAST(:serviceInquiryId AS uuid),
            :planCode, :billingPeriod, CAST(:listPrice AS numeric(12,2)), :operationNumber,
-           :operationKey, CAST(:paidAt AS timestamptz), CAST(:duplicatePayment AS uuid),
+           :operationKey, CAST(:paidAt AS timestamptz), :origin, CAST(:duplicatePayment AS uuid),
            CAST(:duplicateClaim AS uuid)
          )
          ON CONFLICT (order_code) WHERE status = 'OPEN' DO NOTHING
@@ -97,6 +98,7 @@ export class PaymentClaimRepository {
             operationNumber: claim.operationNumber,
             operationKey: key,
             paidAt: claim.paidAt ? claim.paidAt.toISOString() : null,
+            origin: claim.origin,
             duplicatePayment: evidence.payment_id,
             duplicateClaim: evidence.claim_id,
           },
@@ -166,30 +168,48 @@ export class PaymentClaimRepository {
 
   private async assertWithinLimits(transaction: Transaction, claim: ClaimCreation): Promise<void> {
     const [counts] = await this.writer.query<{
-      open_in_queue: number;
       filed_for_order: number;
       open_for_account: number;
+      open_for_inquiry: number;
+      open_for_origin: number;
+      open_without_account: number;
     }>(
       `SELECT
-         (SELECT count(*)::int FROM operations.subscriber_payment_claim
-           WHERE status = 'OPEN') AS open_in_queue,
          (SELECT count(*)::int FROM operations.subscriber_payment_claim
            WHERE order_code = :orderCode
              AND claimed_at > clock_timestamp() - interval '24 hours') AS filed_for_order,
          (SELECT count(*)::int FROM operations.subscriber_payment_claim
            WHERE status = 'OPEN'
-             AND subscriber_account_id = CAST(:accountId AS uuid)) AS open_for_account`,
+             AND subscriber_account_id = CAST(:accountId AS uuid)) AS open_for_account,
+         (SELECT count(*)::int FROM operations.subscriber_payment_claim
+           WHERE status = 'OPEN' AND subscriber_account_id IS NULL
+             AND service_inquiry_id = CAST(:inquiryId AS uuid)) AS open_for_inquiry,
+         (SELECT count(*)::int FROM operations.subscriber_payment_claim
+           WHERE status = 'OPEN' AND subscriber_account_id IS NULL
+             AND origin_key = :origin) AS open_for_origin,
+         (SELECT count(*)::int FROM operations.subscriber_payment_claim
+           WHERE status = 'OPEN' AND subscriber_account_id IS NULL) AS open_without_account`,
       {
         type: QueryTypes.SELECT,
         transaction,
-        replacements: { orderCode: claim.orderCode, accountId: claim.subscriberAccountId },
+        replacements: {
+          orderCode: claim.orderCode,
+          accountId: claim.subscriberAccountId,
+          inquiryId: claim.serviceInquiryId,
+          origin: claim.origin,
+        },
       },
     );
-    const reason = claimLimitReason({
-      openInQueue: counts?.open_in_queue ?? 0,
-      filedForOrderInDay: counts?.filed_for_order ?? 0,
-      openForAccount: counts?.open_for_account ?? 0,
-    });
+    const reason = claimLimitReason(
+      {
+        filedForOrderInDay: counts?.filed_for_order ?? 0,
+        openForAccount: counts?.open_for_account ?? 0,
+        openForInquiry: counts?.open_for_inquiry ?? 0,
+        openForOrigin: counts?.open_for_origin ?? 0,
+        openWithoutAccount: counts?.open_without_account ?? 0,
+      },
+      claim.subscriberAccountId !== null,
+    );
     if (reason !== null) {
       throw new TooManyRequestsError('Too many payment claims are waiting', {
         reason: 'CLAIM_LIMIT_REACHED',

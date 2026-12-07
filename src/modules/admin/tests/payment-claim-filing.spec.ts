@@ -92,7 +92,12 @@ describe('filing a payment claim', () => {
 
   it('files for an order whose account does not exist yet: no account check', async () => {
     const { writer, calls } = filingWriter();
-    await repositoryOver(writer).create(input({ subscriberAccountId: null }));
+    await repositoryOver(writer).create(
+      input({
+        subscriberAccountId: null,
+        serviceInquiryId: '71000000-0000-4000-8000-0000000000aa',
+      }),
+    );
     expect(
       calls.filter(
         (call) => call.sql.startsWith('SELECT 1') && call.sql.includes('subscriber_account'),
@@ -139,25 +144,39 @@ describe('filing a payment claim', () => {
 
   describe('the core’s limits', () => {
     interface Counts {
-      open_in_queue: number;
       filed_for_order: number;
       open_for_account: number;
+      open_for_inquiry: number;
+      open_for_origin: number;
+      open_without_account: number;
     }
     const counts = (over: Partial<Counts>): Counts => ({
-      open_in_queue: 0,
       filed_for_order: 0,
       open_for_account: 0,
+      open_for_inquiry: 0,
+      open_for_origin: 0,
+      open_without_account: 0,
       ...over,
     });
-    const reached: Array<[string, Partial<Counts>]> = [
-      ['ACCOUNT_OPEN_LIMIT', { open_for_account: CLAIM_LIMITS.openPerAccount }],
-      ['ORDER_DAILY_LIMIT', { filed_for_order: CLAIM_LIMITS.perOrderPerDay }],
-      ['QUEUE_FULL', { open_in_queue: CLAIM_LIMITS.openInQueue }],
+    const INQUIRY = '71000000-0000-4000-8000-0000000000aa';
+    const withAccount = { subscriberAccountId: ACCOUNT_ID };
+    const withoutAccount = { subscriberAccountId: null, serviceInquiryId: INQUIRY };
+    const reached: Array<[string, Partial<Counts>, Record<string, unknown>]> = [
+      ['ACCOUNT_OPEN_LIMIT', { open_for_account: CLAIM_LIMITS.openPerAccount }, withAccount],
+      ['ORDER_DAILY_LIMIT', { filed_for_order: CLAIM_LIMITS.perOrderPerDay }, withAccount],
+      ['ORDER_DAILY_LIMIT', { filed_for_order: CLAIM_LIMITS.perOrderPerDay }, withoutAccount],
+      ['INQUIRY_OPEN_LIMIT', { open_for_inquiry: CLAIM_LIMITS.openPerInquiry }, withoutAccount],
+      ['ORIGIN_OPEN_LIMIT', { open_for_origin: CLAIM_LIMITS.openPerOrigin }, withoutAccount],
+      [
+        'NO_ACCOUNT_BUCKET_FULL',
+        { open_without_account: CLAIM_LIMITS.openWithoutAccount },
+        withoutAccount,
+      ],
     ];
 
-    it.each(reached)('answers 429 %s and inserts nothing', async (limit, over) => {
+    it.each(reached)('answers 429 %s and inserts nothing', async (limit, over, claim) => {
       const { writer, calls } = filingWriter({ counts: counts(over) });
-      const error = await failure(repositoryOver(writer).create(input()));
+      const error = await failure(repositoryOver(writer).create(input(claim)));
       expect(error).toBeInstanceOf(TooManyRequestsError);
       expect(error).toMatchObject({
         statusCode: 429,
@@ -165,6 +184,34 @@ describe('filing a payment claim', () => {
         details: { reason: 'CLAIM_LIMIT_REACHED', limit },
       });
       expect(on(calls, 'INSERT INTO operations.subscriber_payment_claim')).toHaveLength(0);
+    });
+
+    it('lets a customer with an account claim while the bucket without one is flooded', async () => {
+      const flooded = counts({
+        open_without_account: CLAIM_LIMITS.openWithoutAccount * 5,
+        open_for_origin: 999,
+        open_for_inquiry: 999,
+      });
+      const { writer, calls } = filingWriter({ counts: flooded });
+      await repositoryOver(writer).create(input(withAccount));
+      expect(on(calls, 'INSERT INTO operations.subscriber_payment_claim')).toHaveLength(1);
+      const blocked = filingWriter({ counts: flooded });
+      await expect(
+        repositoryOver(blocked.writer).create(input(withoutAccount)),
+      ).rejects.toMatchObject({ statusCode: 429 });
+    });
+
+    it('asks the database for each bucket separately and keeps the origin it was given', async () => {
+      const { writer, calls } = filingWriter();
+      await repositoryOver(writer).create(input({ ...withoutAccount, origin: ' 203.0.113.0/24 ' }));
+      const [lookup] = on(calls, 'AS open_without_account');
+      expect(lookup?.replacements).toMatchObject({
+        accountId: null,
+        inquiryId: INQUIRY,
+        origin: '203.0.113.0/24',
+      });
+      const [insert] = on(calls, 'INSERT INTO operations.subscriber_payment_claim');
+      expect(insert?.replacements).toMatchObject({ origin: '203.0.113.0/24' });
     });
 
     it('answers the open claim of the order before any limit: a retry is a 409, not a 429', async () => {

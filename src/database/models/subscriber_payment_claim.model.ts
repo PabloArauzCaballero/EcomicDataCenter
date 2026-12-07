@@ -47,6 +47,9 @@ export class SubscriberPaymentClaimModel extends Model<
   @Column({ field: 'paid_at', type: DataType.DATE, allowNull: true })
   declare paidAt: Date | null;
 
+  @Column({ field: 'origin_key', type: DataType.TEXT, allowNull: true })
+  declare originKey: string | null;
+
   @Column({ field: 'status', type: DataType.TEXT, allowNull: false, defaultValue: 'OPEN' })
   declare status: CreationOptional<string>;
 

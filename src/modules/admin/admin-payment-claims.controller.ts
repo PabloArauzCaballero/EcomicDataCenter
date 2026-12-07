@@ -54,14 +54,20 @@ export class AdminPaymentClaimsController {
     @Query(new ZodValidationPipe(claimListQuerySchema)) query: ClaimListQuery,
     @RequestId() requestId: string,
   ): Promise<AdminEnvelope<unknown>> {
-    const { rows, total, counts } = await this.reads.list(query);
+    const { rows, total, counts, newSince } = await this.reads.list(query);
     const page = paginate(rows, query.pageSize, (row) => ({
       occurredAt: row.claimed_at_key,
       identifier: row.subscriber_payment_claim_id,
     }));
     return answer(
       this.identity,
-      { items: page.items.map(toAdminClaim), total, counts, nextCursor: page.nextCursor },
+      {
+        items: page.items.map(toAdminClaim),
+        total,
+        counts,
+        newSince,
+        nextCursor: page.nextCursor,
+      },
       requestId,
     );
   }

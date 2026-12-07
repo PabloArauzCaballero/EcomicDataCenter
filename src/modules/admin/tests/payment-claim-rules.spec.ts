@@ -3,9 +3,11 @@ import {
   CLAIM_STATUSES,
   canTransition,
   claimAmountMatches,
+  claimIsAnchored,
   claimLimitReason,
   claimListPrice,
   normalizeOrderCode,
+  normalizeOrigin,
   operationKey,
   operationNumberError,
   paidAtError,
@@ -111,40 +113,87 @@ describe('list price', () => {
 });
 
 describe('limits', () => {
-  const calm = { openForAccount: 0, filedForOrderInDay: 0, openInQueue: 0 };
+  const calm = {
+    filedForOrderInDay: 0,
+    openForAccount: 0,
+    openForInquiry: 0,
+    openForOrigin: 0,
+    openWithoutAccount: 0,
+  };
 
-  it('lets a claim through under every limit', () => {
-    expect(claimLimitReason(calm)).toBeNull();
+  it('lets a claim through under every limit, with and without an account', () => {
+    expect(claimLimitReason(calm, true)).toBeNull();
+    expect(claimLimitReason(calm, false)).toBeNull();
     expect(
-      claimLimitReason({
-        openForAccount: CLAIM_LIMITS.openPerAccount - 1,
-        filedForOrderInDay: CLAIM_LIMITS.perOrderPerDay - 1,
-        openInQueue: CLAIM_LIMITS.openInQueue - 1,
-      }),
+      claimLimitReason(
+        {
+          filedForOrderInDay: CLAIM_LIMITS.perOrderPerDay - 1,
+          openForAccount: CLAIM_LIMITS.openPerAccount - 1,
+          openForInquiry: CLAIM_LIMITS.openPerInquiry - 1,
+          openForOrigin: CLAIM_LIMITS.openPerOrigin - 1,
+          openWithoutAccount: CLAIM_LIMITS.openWithoutAccount - 1,
+        },
+        false,
+      ),
     ).toBeNull();
   });
 
   it('names the limit that is reached', () => {
-    expect(claimLimitReason({ ...calm, openForAccount: CLAIM_LIMITS.openPerAccount })).toBe(
+    expect(claimLimitReason({ ...calm, openForAccount: CLAIM_LIMITS.openPerAccount }, true)).toBe(
       'ACCOUNT_OPEN_LIMIT',
     );
-    expect(claimLimitReason({ ...calm, filedForOrderInDay: CLAIM_LIMITS.perOrderPerDay })).toBe(
-      'ORDER_DAILY_LIMIT',
+    expect(
+      claimLimitReason({ ...calm, filedForOrderInDay: CLAIM_LIMITS.perOrderPerDay }, true),
+    ).toBe('ORDER_DAILY_LIMIT');
+    expect(claimLimitReason({ ...calm, openForInquiry: CLAIM_LIMITS.openPerInquiry }, false)).toBe(
+      'INQUIRY_OPEN_LIMIT',
     );
-    expect(claimLimitReason({ ...calm, openInQueue: CLAIM_LIMITS.openInQueue })).toBe('QUEUE_FULL');
+    expect(claimLimitReason({ ...calm, openForOrigin: CLAIM_LIMITS.openPerOrigin }, false)).toBe(
+      'ORIGIN_OPEN_LIMIT',
+    );
+    expect(
+      claimLimitReason({ ...calm, openWithoutAccount: CLAIM_LIMITS.openWithoutAccount }, false),
+    ).toBe('NO_ACCOUNT_BUCKET_FULL');
   });
 
-  it('reports the whole queue first, then the order, then the account', () => {
-    const everything = {
-      openForAccount: 99,
-      filedForOrderInDay: 99,
-      openInQueue: CLAIM_LIMITS.openInQueue,
+  it('keeps the buckets apart: a full bucket without an account never blocks a customer with one', () => {
+    const flooded = {
+      ...calm,
+      openWithoutAccount: CLAIM_LIMITS.openWithoutAccount * 10,
+      openForOrigin: 999,
+      openForInquiry: 999,
     };
-    expect(claimLimitReason(everything)).toBe('QUEUE_FULL');
-    expect(claimLimitReason({ ...everything, openInQueue: 0 })).toBe('ORDER_DAILY_LIMIT');
-    expect(claimLimitReason({ ...everything, openInQueue: 0, filedForOrderInDay: 0 })).toBe(
-      'ACCOUNT_OPEN_LIMIT',
-    );
+    expect(claimLimitReason(flooded, false)).toBe('NO_ACCOUNT_BUCKET_FULL');
+    expect(claimLimitReason(flooded, true)).toBeNull();
+  });
+
+  it('does not apply the per-account limit to a claim without an account, nor the origin limit to one with', () => {
+    expect(claimLimitReason({ ...calm, openForAccount: 99 }, false)).toBeNull();
+    expect(claimLimitReason({ ...calm, openForOrigin: 99, openForInquiry: 99 }, true)).toBeNull();
+  });
+
+  it('reports the order’s daily limit first in either bucket', () => {
+    const over = { ...calm, filedForOrderInDay: 99, openForAccount: 99, openWithoutAccount: 999 };
+    expect(claimLimitReason(over, true)).toBe('ORDER_DAILY_LIMIT');
+    expect(claimLimitReason(over, false)).toBe('ORDER_DAILY_LIMIT');
+  });
+});
+
+describe('anchor and origin', () => {
+  const id = '9a7c2f10-1b2c-4d3e-8f40-5a6b7c8d9e0f';
+
+  it('needs an account or an inquiry', () => {
+    expect(claimIsAnchored({ subscriberAccountId: id, serviceInquiryId: null })).toBe(true);
+    expect(claimIsAnchored({ subscriberAccountId: null, serviceInquiryId: id })).toBe(true);
+    expect(claimIsAnchored({ subscriberAccountId: null, serviceInquiryId: null })).toBe(false);
+  });
+
+  it('normalises the origin and bounds it', () => {
+    expect(normalizeOrigin(' 203.0.113.0/24 ')).toBe('203.0.113.0/24');
+    expect(normalizeOrigin('2001:DB8::/48')).toBe('2001:db8::/48');
+    expect(normalizeOrigin('')).toBeNull();
+    expect(normalizeOrigin(null)).toBeNull();
+    expect(normalizeOrigin('x'.repeat(100))).toHaveLength(64);
   });
 });
 

@@ -114,6 +114,7 @@ describe('the site claim routes', () => {
       amountBob: null,
       subscriberAccountId: ACCOUNT_ID,
       serviceInquiryId: null,
+      origin: null,
     } as const;
     const answer = await controller.file(body, 'req-1');
     expect(create).toHaveBeenCalledWith(body);
@@ -158,6 +159,7 @@ describe('the admin claim routes', () => {
     const list = jest.fn().mockResolvedValue({
       rows,
       total: 7,
+      newSince: 2,
       counts: { OPEN: 7, VERIFIED: 3, REJECTED: 1 },
     });
     const controller = controllerOver({ list });
@@ -165,11 +167,13 @@ describe('the admin claim routes', () => {
     const data = full.data as {
       items: unknown[];
       total: number;
+      newSince: number | null;
       counts: unknown;
       nextCursor: string;
     };
     expect(data.items).toHaveLength(1);
     expect(data.total).toBe(7);
+    expect(data.newSince).toBe(2);
     expect(data.counts).toEqual({ OPEN: 7, VERIFIED: 3, REJECTED: 1 });
     expect(data.nextCursor).toEqual(expect.any(String));
 

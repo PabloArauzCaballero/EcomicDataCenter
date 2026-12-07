@@ -167,8 +167,11 @@ Todas las respuestas llevan el sobre habitual (`data`, `meta`). Los errores son 
 | `operationNumber` | string, obligatorio | Número de operación de Yape tal como lo escribió el cliente: letras, dígitos, espacios y `. _ / # -`, hasta 64 caracteres. Normalizado con la misma función del libro (`referenceKey`: NFKC, minúsculas, solo `[a-z0-9]`) debe tener de 6 a 32 caracteres y al menos 3 distintos (`000000` se rechaza). Falla con `400` (`details.issues[].path = ["operationNumber"]`). |
 | `paidAt` | ISO 8601 con zona, opcional | Hora aproximada que dice el cliente: ni futura (10 min de tolerancia) ni de hace más de 45 días. |
 | `amountBob` | número, opcional | Si el sitio lo manda debe ser el precio de lista del plan y periodo (`422 CLAIM_AMOUNT_MISMATCH`, `details.listPriceBob`). El núcleo guarda siempre **su** precio de lista (`LIST_PRICES_BOB`), nunca el del navegador. |
-| `subscriberAccountId` | uuid, opcional/null | La cuenta, si el cliente tiene sesión. Null cuando el pedido existe antes que la cuenta. `404` si no existe. |
-| `serviceInquiryId` | uuid, opcional/null | La consulta (pedido) del núcleo a la que pertenece el código, si el sitio la conoce. `404` si no existe. |
+| `subscriberAccountId` | uuid, opcional/null | La cuenta, si el cliente tiene sesión. `404` si no existe. |
+| `serviceInquiryId` | uuid, opcional/null | La consulta (pedido) del núcleo a la que pertenece el código, para un pedido que existe antes que su cuenta. `404` si no existe. |
+| `origin` | string, opcional/null | Prefijo de red de quien llama (p. ej. `203.0.113.0/24`), que pasa el sitio. Solo acota los reclamos **sin cuenta**; se guarda en minúsculas, máx. 64 caracteres, y no se devuelve. |
+
+**Anclaje obligatorio:** hace falta al menos uno de `subscriberAccountId` o `serviceInquiryId` (`400`, `details.issues[0].path = ["subscriberAccountId"]`). El núcleo no puede buscar el código `DB-` (es una función del sitio sobre el id del pedido), así que el reclamo se ancla a una fila que el núcleo sí tiene y que un bot no adivina (uuid). Un reclamo con un id inexistente es `404` y no toca la cola.
 
 **No se admite comprobante (imagen):** el número de operación es la prueba y el operador la contrasta en su app. No hay subida de archivos ni nada guardado fuera de la base.
 
@@ -180,9 +183,23 @@ Errores:
 - `404` cuenta o consulta inexistentes (`details.identifier`).
 - `409 CONFLICT`, `details.reason = CLAIM_ALREADY_OPEN`: el pedido ya tiene un reclamo abierto (con otro número de operación o con el mismo); `details = { claimId, claimedAt, sameOperationNumber }`. El sitio lo muestra como «Pago en verificación». La carrera de dos envíos simultáneos la decide un índice único parcial: uno gana (`201`), el otro recibe este `409`.
 - `422 BUSINESS_RULE_VIOLATION`, `details.reason = CLAIM_AMOUNT_MISMATCH` con `amountBob`, `listPriceBob`, `planCode`, `billingPeriod`.
-- `429 RATE_LIMITED`, `details.reason = CLAIM_LIMIT_REACHED`, `details.limit` = `ORDER_DAILY_LIMIT` (más de 5 reclamos del mismo pedido en 24 h, rechazados incluidos), `ACCOUNT_OPEN_LIMIT` (3 abiertos de una cuenta) o `QUEUE_FULL` (500 abiertos en total) y `details.limits`. Son topes de respaldo del núcleo: el límite de 5 al día por IP y por cuenta lo aplica el tablero en su borde.
+- `429 RATE_LIMITED`, `details.reason = CLAIM_LIMIT_REACHED`, `details.limit` y `details.limits` (ver «Límites» abajo). Son topes de respaldo del núcleo: el límite de 5 al día por IP y por cuenta lo aplica el tablero en su borde.
 
 **Número de operación repetido:** si la clave ya la tiene un pago vigente del libro (`subscriber_reference_claim`) o otro reclamo `OPEN`/`VERIFIED`, el reclamo **se acepta** igualmente y queda marcado (`duplicate_of_payment_id` / `duplicate_of_claim_id`, fijos desde ese momento) para que el operador lo vea; no se le dice nada al cliente. Solo el mismo pedido con un reclamo abierto se rechaza (`409`). Un reclamo `REJECTED` no cuenta: el cliente puede volver a reclamar.
+
+### Límites (diseño único, en cubos separados)
+
+| Cubo | Tope | `details.limit` |
+|---|---|---|
+| Todo reclamo: mismos pedido | 5 reclamos del mismo código en 24 h, rechazados incluidos | `ORDER_DAILY_LIMIT` |
+| Reclamo **con cuenta** | 3 abiertos por cuenta. **Sin tope global**: nada de lo que hagan otros lo bloquea | `ACCOUNT_OPEN_LIMIT` |
+| Reclamo **sin cuenta** (solo consulta) | 3 abiertos por consulta | `INQUIRY_OPEN_LIMIT` |
+| | 10 abiertos por `origin` (si el sitio lo pasa) | `ORIGIN_OPEN_LIMIT` |
+| | 100 abiertos en total: tope propio de este cubo | `NO_ACCOUNT_BUCKET_FULL` |
+
+Un reclamo anónimo no existe (hace falta cuenta o consulta del núcleo), así que llenar el cubo sin cuenta exige ids reales y nunca impide que un cliente con cuenta reclame. Límites conocidos: el `origin` lo declara el sitio (si el sitio no lo pasa o se compromete, solo quedan los topes por consulta y total del cubo); los topes cuentan filas, no personas; el núcleo no verifica que el código `DB-` corresponda a la consulta (solo la forma).
+
+**Avisos al operador (contrato para el tablero):** el correo lo envía el tablero y no debe poder inundarse. Debe (1) mandar como máximo **un aviso individual por pedido** y un tope diario de avisos individuales por `origin` y en total (sugerido: 20 al día); (2) pasado el tope, mandar **un resumen agrupado** con el conteo de `newSince`: `GET /admin/subscriptions/claims?since=<instante del último aviso>` devuelve `data.newSince` (reclamos de cualquier estado creados después de `since`) y `data.counts.OPEN`; (3) guardar del lado del tablero el instante del último aviso. El núcleo expone el conteo; no envía correos.
 
 ### Estado del reclamo (sitio)
 
@@ -190,7 +207,7 @@ Errores:
 
 ### Cola del operador
 
-`GET /admin/subscriptions/claims`: `status` (`OPEN` por defecto; con `orderCode` y sin `status` salen todos los estados de ese pedido), `orderCode`, `pageSize` (1 a 100, 50), `cursor`. La cola `OPEN` va **más antigua primero**; las resueltas, más recientes primero. `data = { items, total, counts: { OPEN, VERIFIED, REJECTED }, nextCursor }`: `total` cuenta lo que cumple el filtro y `counts` es global por estado (el contador de «Pagos por verificar» es `counts.OPEN`).
+`GET /admin/subscriptions/claims`: `status` (`OPEN` por defecto; con `orderCode` y sin `status` salen todos los estados de ese pedido), `orderCode`, `pageSize` (1 a 100, 50), `cursor`, `since` (ISO con zona: añade `newSince`). La cola `OPEN` va **más antigua primero**; las resueltas, más recientes primero. `data = { items, total, counts: { OPEN, VERIFIED, REJECTED }, newSince, nextCursor }` (`newSince` es null sin `since`): `total` cuenta lo que cumple el filtro y `counts` es global por estado (el contador de «Pagos por verificar» es `counts.OPEN`).
 
 Cada `item` (igual en `GET /claims/{claimId}` como `data.claim`):
 
@@ -225,6 +242,7 @@ Anular después el pago con `POST /accounts/{id}/payments/{paymentId}/void` no c
 
 ### Garantías en la base (migración 0111)
 
+- `origin_key` solo acota el cubo sin cuenta: no es identidad ni se devuelve.
 - Un solo reclamo `OPEN` por código de pedido: índice único parcial (`uq_subscriber_payment_claim_open_order`).
 - Un reclamo nace `OPEN`; uno resuelto no vuelve a cambiar (disparador, `constraint = ck_subscriber_payment_claim_final`); el estado y las columnas de resolución se atan con un `CHECK`; `VERIFIED` exige un pago `PAYMENT` de la misma cuenta del reclamo; un pago verifica a lo sumo un reclamo.
 - El escritor tiene `SELECT` e `INSERT`, y `UPDATE` solo de `status`, `rejection_reason`, `resolved_at`, `resolved_by`, `subscriber_payment_id`, `subscriber_account_id` y `operator_note`; no puede cambiar lo que dijo el cliente (código, plan, precio, número, fecha) ni `DELETE`.
