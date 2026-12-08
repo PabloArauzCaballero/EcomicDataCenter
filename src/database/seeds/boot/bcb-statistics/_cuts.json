@@ -92,6 +92,7 @@
   "https://www.bcb.gob.bo/webdocs/tasas_interes/PUBLICACION%202026%2011%2002%20TASAS%20ACT%20Y%20PAS.xlsx": "ceed4f4385bee12081b5f5af8b9104dd0f3d83a50dde97d7db721334e6891022",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/PUBLICACION%202026%2011%2009%20TASAS%20ACT%20Y%20PAS.xlsx": "b7998e3e6ae1c6fec990f63f98cbfeb9bf66255b47dad24bafef604c1d65c04c",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/PUBLICACION%202026%2011%2016%20TASAS%20ACT%20Y%20PAS.xlsx": "2bc80a75526e187612056fd9eb7c200c3428255a5827a5db451b760a36ae4914",
+  "https://www.bcb.gob.bo/webdocs/tasas_interes/PUBLICACION%202026%2011%2023%20TASAS%20ACT%20Y%20PAS.xlsx": "3b8302589cccf14bb7a137c6bec9a1ab9fb68872aff8278d1d5d476bffb94688",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TASAS%20ACT%20Y%20PAS.xlsx": "3a6b96408cd33f6168f142a2dc7f47ed3392cd840404440bdc62beedbf724901",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TASAS%20ACT%20Y%20PAS_0.xlsx": "b29bfae96998e594707f33cee2fb9b354f1d2b17f90e1534743b7954228ef476",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TASAS%20ACT%20Y%20PAS_1.xlsx": "64a7666f72bdcd98f72a606d18a8d1bd234588182f11ad8b0316f02d0a628873",
@@ -143,6 +144,7 @@
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_04%2008%202026.xlsx": "60568bacf02c2521b4a2699f3cbb32d81976ebbfd0e2c6e53f79f73fdf8e218d",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_04%2009%202026.xlsx": "43635237b92b5ef1415b056695e9a6d4b31677a0b3a1a60bc5796985a7240045",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_04%2011%202026.xlsx": "fc9802551ecc59a102c7be7c5a7a652a086495bb7f6407b1c0871dc4f777a060",
+  "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_04%2012%202026.xlsx": "4dc7ad36168319bb6bc86e35e27649826eceed5e5543476277a1d0e7578e48ec",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_04_06_2025.XLSX": "ebda94bb9787ba29c078eba5cf356d546c756a087b4bedbd4b6896878e368700",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_04_07_2025.XLSX": "ce5c80fadfba723f581a6fc1bf706c846f532e378700d28af8992dabcc2540fd",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_04_08_2025.XLSX": "025a4d576125608ed933eb4a732d7eda4cc04a0915e20f5e6b3fa65eb58fc8de",
@@ -181,6 +183,7 @@
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_07%2007%202026.xlsx": "ca59ff888e16efb0952222bc8db4f1f0b1ae0da2d3ad8ad4a502503fb52676bc",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_07%2009%202026.xlsx": "833adad6648229b51cffcf425b4216fe27c8a2ae286f87acec15a8ec52200919",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_07%2010%202026.xlsx": "fe2f9eb66d225bb2207e60967c230445681e3404e54349041da69dbc46feba94",
+  "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_07%2012%202026.xlsx": "efc29c55aac71b256852405964ef16ef1bac6905cd80543fa9773b23a42c368a",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_07_01_2025.xlsx": "00b289ecb78b68b62672efa797457dae7703f969d33c356187d1c2d4208fbdab",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_07_05_2025.XLSX": "a20a88d9d09a6225421cafaf77236a8262039d4f9ec2b00c06d3aa30c4556e65",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_07_07_2025.XLSX": "abcc3191219cffc471d938e0e21f770c798b9eca7d6c00253d93eaf3a9676dbd",
@@ -1337,6 +1340,14 @@
    "PAS",
    "DAILY",
    "VIRGEN DE LOS REMEDIOS",
+   "Moneda extranjera | Caja de ahorro",
+   "2026-12-04",
+   0.20020000000000002
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "VIRGEN DE LOS REMEDIOS",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 1080 d\u00edas",
    "2026-04-16",
    4.5939
@@ -1496,6 +1507,14 @@
   [
    "PAS",
    "WEEKLY",
+   "ECO FUTURO",
+   "Moneda extranjera | Dep\u00f3sito a plazo fijo | 1080 d\u00edas",
+   "2026-11-29",
+   1.7835
+  ],
+  [
+   "PAS",
+   "WEEKLY",
    "ECONOMICO",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 90 d\u00edas",
    "2025-01-26",
@@ -1632,14 +1651,6 @@
   [
    "PAS",
    "WEEKLY",
-   "IFD IDEPRO",
-   "Moneda extranjera | Dep\u00f3sito a plazo fijo | 360 d\u00edas",
-   "2026-10-18",
-   1.103
-  ],
-  [
-   "PAS",
-   "WEEKLY",
    "LA PRIMERA",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 1080 d\u00edas",
    "2025-07-27",
@@ -1652,6 +1663,14 @@
    "Moneda nacional | Dep\u00f3sito a plazo fijo | 60 d\u00edas",
    "2025-04-13",
    3.04
+  ],
+  [
+   "PAS",
+   "WEEKLY",
+   "MADRE Y MAESTRA",
+   "Moneda extranjera | Dep\u00f3sito a plazo fijo | 360 d\u00edas",
+   "2026-11-29",
+   0.3
   ],
   [
    "PAS",
