@@ -28,13 +28,7 @@ import type { SitemapSource } from './sitemap-sources';
  */
 
 const SEEDS = join('src', 'database', 'seeds', 'boot');
-/*
- * La Razón sits behind a firewall that turns away anything that does not name
- * a browser engine, so the agent names one and still says who is asking.
- */
-const UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ' +
-  'Chrome/130.0 Safari/537.36 ObservatorioEconomicoBO/1.0';
+const UA = 'Mozilla/5.0 (compatible; ObservatorioEconomicoBO/1.0)';
 const YEARS = [2020, 2021, 2022, 2023, 2024, 2025, 2026] as const;
 /** How many child sitemaps to read per outlet in one run; it accumulates. */
 const CHILDREN_PER_RUN = 14;
@@ -70,7 +64,10 @@ async function locations(url: string): Promise<Listed[]> {
       headers: { 'User-Agent': UA },
       signal: AbortSignal.timeout(60_000),
     });
-    if (!response.ok) return [];
+    if (!response.ok) {
+      console.log(`  rechazado con HTTP ${response.status}, se omite: ${url}`);
+      return [];
+    }
     const raw = Buffer.from(await response.arrayBuffer());
     const body = (raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw) : raw).toString('utf-8');
     const blocks = body.split(/<(?:url|sitemap)>/u).slice(1);
