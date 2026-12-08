@@ -21,20 +21,28 @@ describeIntegration('press lexicon', () => {
     await database.close();
   });
 
-  async function topicOf(subject: string, transaction?: Transaction): Promise<string> {
-    const rows = await database.query<{ topic: string }>(
-      'SELECT topic FROM read_models.press_classify(:subject)',
-      { replacements: { subject }, type: QueryTypes.SELECT, transaction },
-    );
-    return rows[0]?.topic ?? '';
+  /** One column of one of the two readings, inside `transaction` when there is one. */
+  async function reading(
+    sql: string,
+    subject: string,
+    transaction: Transaction | null,
+  ): Promise<string[]> {
+    const rows = await database.query<{ code: string }>(sql, {
+      replacements: { subject },
+      type: QueryTypes.SELECT,
+      transaction,
+    });
+    return rows.map((row) => row.code);
   }
 
-  async function termsOf(subject: string, transaction?: Transaction): Promise<string[]> {
-    const rows = await database.query<{ term: string }>(
-      'SELECT term FROM read_models.press_term_hits(:subject)',
-      { replacements: { subject }, type: QueryTypes.SELECT, transaction },
-    );
-    return rows.map((row) => row.term);
+  async function topicOf(subject: string, transaction: Transaction | null = null): Promise<string> {
+    const sql = 'SELECT topic AS code FROM read_models.press_classify(:subject)';
+    return (await reading(sql, subject, transaction))[0] ?? '';
+  }
+
+  function termsOf(subject: string, transaction: Transaction | null = null): Promise<string[]> {
+    const sql = 'SELECT term AS code FROM read_models.press_term_hits(:subject)';
+    return reading(sql, subject, transaction);
   }
 
   it('compiles every pattern', async () => {
@@ -57,7 +65,7 @@ describeIntegration('press lexicon', () => {
   });
 
   /** Milliseconds one note costs, averaged over a handful of headlines. */
-  async function costPerNote(transaction?: Transaction): Promise<number> {
+  async function costPerNote(transaction: Transaction | null = null): Promise<number> {
     const headlines = Array.from(
       { length: 10 },
       (_, index) => `el gobierno anuncia el plan numero ${index} para la region`,
