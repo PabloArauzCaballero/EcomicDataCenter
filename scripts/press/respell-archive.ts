@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readableHeadline } from './headline-spelling';
+import { readableHeadline, slugFromUrl } from './headline-spelling';
 
 /**
  * Re-spells the headlines already recovered, without asking the archive again.
@@ -31,12 +31,6 @@ interface Article {
   excerpt: string;
 }
 
-/** The slug an address ends in, before any spelling is applied. */
-function slugOf(url: string): string {
-  const path = url.split('?')[0]?.split('#')[0]?.replace(/\/+$/u, '') ?? '';
-  return (path.split('/').pop() ?? '').replace(/\.html?$/u, '').replace(/[_-]?\d{5,}$/u, '');
-}
-
 let kept = 0;
 let dropped = 0;
 let changed = 0;
@@ -51,7 +45,7 @@ for (const year of YEARS) {
 
   const articles: Article[] = [];
   for (const article of held.articles) {
-    const headline = readableHeadline(slugOf(article.url));
+    const headline = readableHeadline(slugFromUrl(article.url));
     if (!headline) {
       dropped += 1;
       continue;
