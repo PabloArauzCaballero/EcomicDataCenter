@@ -249,7 +249,7 @@ export class AdminSubscriptionsController {
     @Body(new ZodValidationPipe(tokenRequestSchema)) body: TokenRequest,
     @RequestId() requestId: string,
   ): Promise<AdminEnvelope<unknown>> {
-    const token = issueToken();
+    const token = issueToken(new Date(), body.purpose);
     const stored = await this.register.issueToken(
       params.subscriberAccountId,
       body.purpose,

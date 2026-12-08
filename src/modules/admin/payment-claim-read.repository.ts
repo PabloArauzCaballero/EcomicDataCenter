@@ -3,6 +3,7 @@ import { QueryTypes, type Sequelize } from 'sequelize';
 import { RequestValidationError } from '../../common/errors/application.error';
 import { WRITER_DATABASE } from '../../database/database.tokens';
 import { decodeCursor } from './admin-cursor';
+import { accountInheritsInquirySql } from './payment-claim-ownership';
 import { CLAIM_SELECT, type ClaimRow } from './payment-claim-row';
 import type { ClaimStatus } from './payment-claim-rules';
 import type { ClaimListQuery } from './payment-claim.schemas';
@@ -31,6 +32,10 @@ export class PaymentClaimReadRepository {
    * the database, and every other case (no such order, somebody else's claim, a
    * different inquiry) answers the same null, so the answer never tells «it is
    * not yours» from «there is none». The order code alone proves nothing.
+   *
+   * The ownership model is written once, in `payment-claim-ownership.ts`: an account
+   * also reads the OPEN claim without an account of the inquiry it was opened from,
+   * but only if it is the only account of that inquiry and its e-mail is the inquiry's.
    */
   async latestForOrder(orderCode: string, owner: ClaimOwner = {}): Promise<ClaimRow | null> {
     const account = owner.subscriberAccountId ?? null;
@@ -41,6 +46,10 @@ export class PaymentClaimReadRepository {
         WHERE c.order_code = :orderCode
           AND ((CAST(:account AS uuid) IS NOT NULL
                 AND c.subscriber_account_id = CAST(:account AS uuid))
+            OR (CAST(:account AS uuid) IS NOT NULL
+                AND c.subscriber_account_id IS NULL
+                AND c.status = 'OPEN'
+                AND ${accountInheritsInquirySql('c.service_inquiry_id')})
             OR (CAST(:inquiry AS uuid) IS NOT NULL
                 AND c.subscriber_account_id IS NULL
                 AND c.service_inquiry_id = CAST(:inquiry AS uuid)))

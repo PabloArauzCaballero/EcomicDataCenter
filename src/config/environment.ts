@@ -127,6 +127,17 @@ const environmentSchema = z
     SEED_FAULT_INJECTION: optional(z.enum(['before-commit', 'after-commit', 'before-publish'])),
     /** Seconds without a heartbeat after which a run is declared abandoned. */
     SEED_RUN_LEASE_SECONDS: z.coerce.number().int().min(30).max(86_400).default(900),
+    /**
+     * How many payment claims without an account («ya pagué» filed from an order
+     * before its account exists) may wait in the whole queue. It is the core's
+     * own backstop for that one bucket (a claim of an account has no global cap);
+     * once it is full, every new customer who has no account yet gets 429
+     * NO_ACCOUNT_BUCKET_FULL until the operator resolves some. The default is the
+     * value the core shipped with; the right number is the operator's to decide
+     * from the real volume (see docs/runbooks/subscriber-account-contract.md).
+     * The core logs a warning from 70 % of it.
+     */
+    CLAIM_OPEN_WITHOUT_ACCOUNT_LIMIT: z.coerce.number().int().min(10).max(10_000).default(100),
     /** Days of raw traffic events kept before the receiver prunes them. */
     ANALYTICS_RETENTION_DAYS: z.coerce.number().int().min(1).max(400).default(90),
     /** The commit this image was built from, injected by the build pipeline. */

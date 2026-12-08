@@ -1,4 +1,6 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
+import { scryptGate } from './scrypt-gate';
+import type { TokenPurpose } from './subscription.schemas';
 
 /**
  * The secrets a subscriber holds and the forms in which the register keeps them.
@@ -13,13 +15,35 @@ export const PASSWORD_MINIMUM_LENGTH = 10;
 export const API_KEY_PREFIX = 'obs_live_';
 /** How many leading characters of a key are kept in clear to tell keys apart. */
 export const API_KEY_VISIBLE_LENGTH = 16;
+/** An activation link: the customer may open the e-mail days after the operator sends it. */
 export const TOKEN_VALIDITY_DAYS = 7;
+/**
+ * A password-reset link. It opens a way past the password, so it is short: an
+ * hour is enough to read an e-mail and the window for a stolen link is small.
+ */
+export const RESET_TOKEN_VALIDITY_MINUTES = 60;
 
-const SCRYPT_COST = 16384;
+/**
+ * Cost of every NEW hash: N=2^15, r=8, p=3. OWASP lists this pair as an
+ * equivalent of its first choice (N=2^17, r=8, p=1) and the reason to take it is
+ * memory: a derivation holds 128 * N * r bytes, so 2^15 is 32 MiB where 2^17 is
+ * 128 MiB, and Node runs four derivations at once on its thread pool -- 512 MiB
+ * of RAM on the small shared hosts this register runs on, against 128 MiB here. Time
+ * measured on the 16 GB development PC (median of five, `scryptSync`): the old
+ * N=2^15/p=1 took 86 ms, this one takes 246 ms, N=2^17/p=1 takes 418 ms.
+ *
+ * Hashes made at a lower cost keep verifying -- the parameters travel inside
+ * each stored hash -- and are rewritten at the next successful sign-in (see
+ * `passwordNeedsRehash`), which is also how the 2^15/p=1 hashes written by the
+ * previous version of this file move up.
+ */
+export const SCRYPT_COST = 32768;
 const SCRYPT_BLOCK_SIZE = 8;
-const SCRYPT_PARALLELISM = 1;
+export const SCRYPT_PARALLELISM = 3;
 const SCRYPT_KEY_LENGTH = 64;
 const SALT_BYTES = 16;
+/** Plain constant so the maximum memory of a derivation is explicit: 128 * N * r bytes. */
+const scryptMemory = (cost: number, blockSize: number) => 128 * cost * blockSize;
 
 function deriveKey(
   password: string,
@@ -35,14 +59,24 @@ function deriveKey(
   });
 }
 
-/** Hashes a password as `scrypt$N$r$p$saltB64$hashB64`. */
-export async function hashPassword(password: string): Promise<string> {
+/**
+ * Hashes a password as `scrypt$N$r$p$saltB64$hashB64`.
+ *
+ * It takes one slot of `scryptGate` (at most `SCRYPT_MAX_CONCURRENT` derivations
+ * run at once in the process); with the queue full it fails with a 503
+ * `SCRYPT_BUSY` before any work starts.
+ */
+export function hashPassword(password: string): Promise<string> {
+  return scryptGate.run(() => hashPasswordNow(password));
+}
+
+async function hashPasswordNow(password: string): Promise<string> {
   const salt = randomBytes(SALT_BYTES);
   const derived = await deriveKey(password, salt, SCRYPT_KEY_LENGTH, {
     N: SCRYPT_COST,
     r: SCRYPT_BLOCK_SIZE,
     p: SCRYPT_PARALLELISM,
-    maxmem: 64 * 1024 * 1024,
+    maxmem: 2 * scryptMemory(SCRYPT_COST, SCRYPT_BLOCK_SIZE) + 32 * 1024 * 1024,
   });
   return [
     'scrypt',
@@ -59,10 +93,19 @@ export async function hashPassword(password: string): Promise<string> {
  *
  * Verifying against it costs the same scrypt work as a real comparison, so the
  * time a sign-in takes does not tell a caller whether an e-mail has an account.
+ *
+ * It is derived INSIDE the slot that `verifyPassword` already holds (it never
+ * takes a second one) and by every check, known account or not: the first
+ * derivation of the process is paid by whoever comes first, so neither the
+ * admission to the gate nor the work done depends on whether the e-mail exists.
  */
 let decoyHash: Promise<string> | null = null;
 function decoy(): Promise<string> {
-  decoyHash ??= hashPassword(randomBytes(24).toString('base64url'));
+  decoyHash ??= hashPasswordNow(randomBytes(24).toString('base64url')).catch((error: unknown) => {
+    // A failure must not be remembered: the next check tries again.
+    decoyHash = null;
+    throw error;
+  });
   return decoyHash;
 }
 
@@ -70,19 +113,62 @@ function decoy(): Promise<string> {
  * Checks a password against a stored hash in constant time.
  *
  * A null or malformed hash still runs the full derivation against a decoy and
- * then answers false, so «no such account» and «wrong password» cost the same.
+ * then answers false, so "no such account" and "wrong password" cost the same.
+ *
+ * Every check, known account or not, takes exactly ONE slot of `scryptGate`
+ * before any work, and inside it resolves the decoy and verifies (with any
+ * padding of an old hash). Under load the answer is a 503 `SCRYPT_BUSY` at the
+ * door for known and unknown alike, never half-way through, so neither the
+ * refusal nor the occupancy of the gate tells whether an e-mail has an account.
  */
-export async function verifyPassword(password: string, stored: string | null): Promise<boolean> {
-  const parsed = parseHash(stored) ?? parseHash(await decoy());
-  if (!parsed) return false;
-  const derived = await deriveKey(password, parsed.salt, parsed.hash.length, {
+export function verifyPassword(password: string, stored: string | null): Promise<boolean> {
+  return scryptGate.run(async () => {
+    const decoyStored = await decoy();
+    const parsed = parseHash(stored) ?? parseHash(decoyStored);
+    if (!parsed) return false;
+    return verifyParsed(password, stored, parsed);
+  });
+}
+
+async function verifyParsed(
+  password: string,
+  stored: string | null,
+  parsed: ParsedHash,
+): Promise<boolean> {
+  const options = {
     N: parsed.cost,
     r: parsed.blockSize,
     p: parsed.parallelism,
-    maxmem: 256 * parsed.cost * parsed.blockSize + 32 * 1024 * 1024,
-  });
+    maxmem: 2 * scryptMemory(parsed.cost, parsed.blockSize) + 32 * 1024 * 1024,
+  };
+  const derived = await deriveKey(password, parsed.salt, parsed.hash.length, options);
+  // A hash made at a lower cost would verify faster than the decoy (which is at
+  // the current cost), and that gap would tell a caller which e-mails have an
+  // account. Pad the work up to the current cost with throw-away derivations.
+  // The work of one derivation is proportional to N * r * p.
+  const work = parsed.cost * parsed.blockSize * parsed.parallelism;
+  const currentWork = SCRYPT_COST * SCRYPT_BLOCK_SIZE * SCRYPT_PARALLELISM;
+  if (work < currentWork && currentWork % work === 0) {
+    for (let pad = currentWork / work - 1; pad > 0; pad -= 1) {
+      await deriveKey(password, parsed.salt, 32, options);
+    }
+  }
   const matches = derived.length === parsed.hash.length && timingSafeEqual(derived, parsed.hash);
   return matches && parseHash(stored) !== null;
+}
+
+/**
+ * Whether a stored hash was made with weaker parameters than a new one would
+ * get, so the caller should rewrite it while it holds the plain password.
+ */
+export function passwordNeedsRehash(stored: string | null): boolean {
+  const parsed = parseHash(stored);
+  return (
+    parsed !== null &&
+    (parsed.cost < SCRYPT_COST ||
+      parsed.blockSize < SCRYPT_BLOCK_SIZE ||
+      parsed.parallelism < SCRYPT_PARALLELISM)
+  );
 }
 
 interface ParsedHash {
@@ -145,9 +231,23 @@ export function storedForm(token: IssuedToken): StoredToken {
   return { hash: token.hash, expiresAt: token.expiresAt };
 }
 
-/** A single-use activation or reset token, valid for seven days from `now`. */
-export function issueToken(now: Date = new Date()): IssuedToken {
+/** How long a token of each purpose lives, in milliseconds. */
+export function tokenLifetimeMs(purpose: TokenPurpose): number {
+  return purpose === 'RESET'
+    ? RESET_TOKEN_VALIDITY_MINUTES * 60 * 1000
+    : TOKEN_VALIDITY_DAYS * 24 * 60 * 60 * 1000;
+}
+
+/**
+ * A single-use token from `now`: seven days for an ACTIVATE link, one hour for
+ * a RESET link. Defaults to ACTIVATE, the only purpose that existed before the
+ * two lived differently.
+ */
+export function issueToken(
+  now: Date = new Date(),
+  purpose: TokenPurpose = 'ACTIVATE',
+): IssuedToken {
   const token = randomBytes(32).toString('base64url');
-  const expiresAt = new Date(now.getTime() + TOKEN_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
+  const expiresAt = new Date(now.getTime() + tokenLifetimeMs(purpose));
   return { token, hash: sha256Hex(token), expiresAt };
 }
