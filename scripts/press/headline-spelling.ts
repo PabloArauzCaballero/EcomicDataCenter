@@ -96,3 +96,40 @@ export function readableHeadline(slug: string): string | null {
   if (letters.length < 15) return null;
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+/**
+ * The slug an address ends in, before any spelling is applied.
+ *
+ * Usually the last segment. Some newsrooms close the address with a bare
+ * identifier instead — Opinión files `/pais/the-slug/20260930215508996934.html`
+ * — and reading that segment would drop a perfectly readable headline, so a
+ * segment that is only digits gives way to the one before it.
+ */
+export function slugFromUrl(url: string): string {
+  const path = url.split('?')[0]?.split('#')[0]?.replace(/\/+$/u, '') ?? '';
+  const segments = path
+    .split('/')
+    .map((segment) => segment.replace(/\.html?$/u, ''))
+    .filter((segment) => segment.length > 0);
+  let slug = segments.pop() ?? '';
+  while (/^\d+$/u.test(slug) && segments.length > 3) slug = segments.pop() ?? '';
+  return slug
+    .replace(/^20\d{2}(?:-\d{1,2}){5}-/u, '')
+    .replace(/^\d{5,}[_-]/u, '')
+    .replace(/[_-][A-Za-z]{2}\d{6,}$/u, '')
+    .replace(/[_-]?\d{5,}$/u, '');
+}
+
+/**
+ * What makes two addresses the same article.
+ *
+ * The archive and the sitemaps spell one page several ways — with and without
+ * `www.`, over `http` and `https`, with a trailing slash or not — and a
+ * collector that compared the strings would file the same note twice.
+ */
+export function addressKey(url: string): string {
+  return (url.split('?')[0]?.split('#')[0] ?? '')
+    .replace(/^https?:\/\/(?:www\.)?/iu, '')
+    .replace(/\/+$/u, '')
+    .toLowerCase();
+}

@@ -2,7 +2,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SOURCES } from './archive-sources';
 import type { Source } from './archive-sources';
-import { readableHeadline } from './headline-spelling';
+import { addressKey, readableHeadline, slugFromUrl } from './headline-spelling';
+import { dateFromPath } from './sitemap-sources';
 
 /**
  * Recovers Bolivian economic coverage from the public web archive.
@@ -46,8 +47,6 @@ interface Article {
   excerpt: string;
 }
 
-const LONG_ID = /\/(20[12]\d)(\d{2})(\d{2})\d{6,}/u;
-
 /**
  * The headline the address spells out, with the spelling this corpus knows.
  *
@@ -57,20 +56,20 @@ const LONG_ID = /\/(20[12]\d)(\d{2})(\d{2})\d{6,}/u;
  * mean every fresh run wrote rows that read wrong until the second command ran.
  */
 function headlineFrom(url: string): string | null {
-  const path = url.split('?')[0]?.split('#')[0]?.replace(/\/+$/u, '') ?? '';
-  const slug = (path.split('/').pop() ?? '').replace(/\.html?$/u, '').replace(/[_-]?\d{5,}$/u, '');
-  return readableHeadline(slug);
+  return readableHeadline(slugFromUrl(url));
 }
 
-/** The day the outlet published, where the address states one; else the capture day. */
+/**
+ * The day the outlet published, where the address states one; else the capture day.
+ *
+ * Read with the sitemap collector's rule, so the folder dates of Página Siete
+ * and Brújula and the eight-digit folders of Los Tiempos count as the outlet's
+ * date. Before, only a fourteen-digit stamp did, and a 2017 note the archive
+ * happened to capture in 2026 was filed under 2026.
+ */
 function dateFor(url: string, stamp: string): { date: string; basis: 'URL' | 'ARCHIVO' } {
-  const match = LONG_ID.exec(url);
-  const year = match?.[1];
-  const month = match?.[2];
-  const day = match?.[3];
-  if (year && month && day && year >= '2019' && year <= '2027' && month >= '01' && month <= '12') {
-    return { date: `${year}-${month}-${day}`, basis: 'URL' };
-  }
+  const stated = dateFromPath(url);
+  if (stated) return { date: stated, basis: 'URL' };
   return {
     date: `${stamp.slice(0, 4)}-${stamp.slice(4, 6)}-${stamp.slice(6, 8)}`,
     basis: 'ARCHIVO',
@@ -178,17 +177,45 @@ function save(
   writeFileSync(join(SEEDS, `press-archive-${year}.json`), body, 'utf-8');
 }
 
+/**
+ * Which patterns and years this run asks for.
+ *
+ * Every pattern times every year is hundreds of questions, and a service that
+ * stops answering after enough of them ends the run early. `--only=salud` asks
+ * only the patterns whose address contains that text and `--years=2025,2026`
+ * only those years, so a new desk can be swept without asking again for the
+ * ones already held.
+ */
+function argument(name: string): string[] {
+  const raw = process.argv.find((arg) => arg.startsWith(`--${name}=`))?.split('=')[1] ?? '';
+  return raw.split(',').filter(Boolean);
+}
+
+function chosen(): readonly Source[] {
+  const only = argument('only');
+  return only.length
+    ? SOURCES.filter((source) => only.some((text) => source.pattern.includes(text)))
+    : SOURCES;
+}
+
+function yearsAsked(): readonly (typeof YEARS)[number][] {
+  const asked = argument('years').map(Number);
+  return asked.length ? YEARS.filter((year) => asked.includes(year)) : YEARS;
+}
+
 async function main(): Promise<void> {
   const files = new Map(YEARS.map((year) => [year, load(year)]));
   const known = new Set<string>();
-  for (const held of files.values()) for (const article of held.articles) known.add(article.url);
+  for (const held of files.values()) {
+    for (const article of held.articles) known.add(addressKey(article.url));
+  }
   console.log(`ya guardadas: ${known.size}`);
 
   let added = 0;
   let refusals = 0;
   let asked = 0;
-  for (const source of SOURCES) {
-    for (const year of YEARS) {
+  for (const source of chosen()) {
+    for (const year of yearsAsked()) {
       const answer = await query(source, year);
       asked += 1;
       if (answer.refused) {
@@ -207,10 +234,11 @@ async function main(): Promise<void> {
       }
       let fresh = 0;
       for (const article of answer.articles) {
-        if (known.has(article.url)) continue;
+        const key = addressKey(article.url);
+        if (known.has(key)) continue;
         const bucket = files.get(Number(article.eventDate.slice(0, 4)) as (typeof YEARS)[number]);
         if (!bucket) continue;
-        known.add(article.url);
+        known.add(key);
         bucket.articles.push(article);
         fresh += 1;
       }
