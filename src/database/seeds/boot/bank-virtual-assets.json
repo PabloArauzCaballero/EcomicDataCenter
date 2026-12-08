@@ -5843,12 +5843,12 @@
         },
         {
           "date": "2026-12-07",
-          "value": "12.36",
+          "value": "12.26",
           "basis": "OFFICIAL_FEED",
-          "excerpt": "<ns1:Cotizacion><ns1:Moneda>UST</ns1:Moneda><ns1:MonedaCambio>BOB</ns1:MonedaCambio><ns1:ValorCompra>11.36</ns1:ValorCompra><ns1:ValorVenta>12.36</ns1:ValorVenta></ns1:Cotizacion>",
+          "excerpt": "<ns1:Cotizacion><ns1:Moneda>UST</ns1:Moneda><ns1:MonedaCambio>BOB</ns1:MonedaCambio><ns1:ValorCompra>11.36</ns1:ValorCompra><ns1:ValorVenta>12.26</ns1:ValorVenta></ns1:Cotizacion>",
           "sourceUrl": "https://sjoven.bisa.com/assets/cotizaciones.xml",
-          "upstreamSha256": "7ecf432e220259f1c93681ce92c820c7a5a89a191b6d69c882aec93c9e5c2a2d",
-          "retrievedAt": "2026-12-07T04:13:16Z"
+          "upstreamSha256": "d0e8ee951f8dd97f9bf0c216a82b9edc5890e5e0fbdb8daa4704742e7081ba02",
+          "retrievedAt": "2026-12-08T00:29:10Z"
         }
       ]
     },
@@ -7345,12 +7345,12 @@
         },
         {
           "date": "2026-12-07",
-          "value": "12.25",
+          "value": "12.30",
           "basis": "OFFICIAL_FEED",
-          "excerpt": "USDT Venta: 12.25 | USDT Compra: 12.07",
+          "excerpt": "USDT Venta: 12.30 | USDT Compra: 12.09",
           "sourceUrl": "https://www.bcp.com.bo/",
-          "upstreamSha256": "958f9abb8648a5da6b429aaee0d72a70a65af7a29eb2fa6fbad3d5e536d1289a",
-          "retrievedAt": "2026-12-07T04:13:16Z"
+          "upstreamSha256": "d42ebdb3821dc9f74c4162a0ac0ef63585e5014b310ade45006d159b6765e2c7",
+          "retrievedAt": "2026-12-08T00:29:10Z"
         }
       ]
     },
@@ -7997,12 +7997,12 @@
         },
         {
           "date": "2026-12-07",
-          "value": "12.07",
+          "value": "12.09",
           "basis": "OFFICIAL_FEED",
-          "excerpt": "USDT Venta: 12.25 | USDT Compra: 12.07",
+          "excerpt": "USDT Venta: 12.30 | USDT Compra: 12.09",
           "sourceUrl": "https://www.bcp.com.bo/",
-          "upstreamSha256": "958f9abb8648a5da6b429aaee0d72a70a65af7a29eb2fa6fbad3d5e536d1289a",
-          "retrievedAt": "2026-12-07T04:13:16Z"
+          "upstreamSha256": "d42ebdb3821dc9f74c4162a0ac0ef63585e5014b310ade45006d159b6765e2c7",
+          "retrievedAt": "2026-12-08T00:29:10Z"
         }
       ]
     }
