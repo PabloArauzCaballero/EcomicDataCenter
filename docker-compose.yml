@@ -20,6 +20,11 @@ services:
       context: .
       target: runtime
     env_file: .env
+    environment:
+      # The one-shot `migrate` service brings the schema and data is loaded with `yarn local:seed`.
+      # Provisioning on boot would load every catalogue before listening, for far longer than the
+      # health check waits, and the container would be reported unhealthy.
+      DATABASE_PROVISION_ON_BOOT: 'false'
     expose: ['3000']
     depends_on:
       migrate:

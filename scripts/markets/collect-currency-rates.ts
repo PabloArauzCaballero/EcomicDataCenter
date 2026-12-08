@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { coherent, parseCurrencyTable } from './bcb-currency-table';
-import type { CurrencyRow } from './bcb-currency-table';
 
 /**
  * Acumula el boliviano frente a las monedas que publica el BCB: `yarn fx:currencies`.
@@ -175,7 +174,7 @@ async function collect(
     seenPages.add(table.effectiveDate);
     tables += 1;
     const retrievedAt = `${new Date().toISOString().slice(0, 19)}Z`;
-    for (const row of table.rows as readonly CurrencyRow[]) {
+    for (const row of table.rows) {
       if (!CATALOG[row.iso] || !coherent(row, table.officialUsd)) continue;
       if (have.get(row.iso)?.has(table.effectiveDate)) continue;
       have.get(row.iso)?.add(table.effectiveDate);

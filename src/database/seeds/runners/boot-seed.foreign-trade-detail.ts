@@ -13,7 +13,6 @@ import {
   foreignTradePartnersSchema,
   foreignTradeProductsSchema,
   type ForeignTradePartnerSeries,
-  type ForeignTradeProductSeries,
 } from '../schemas/foreign-trade-detail.schema';
 import { readSeed } from './seed.utils';
 
@@ -30,11 +29,11 @@ import { readSeed } from './seed.utils';
 
 const AGENT_CODE = 'FOREIGN_TRADE_DETAIL_BACKFILL';
 
-type PartnerPoint = ForeignTradePartnerSeries['points'][number];
-type ProductPoint = ForeignTradeProductSeries['points'][number];
+/** Socios y productos declaran el mismo punto (`foreign-trade-detail.schema.ts`). */
+type TradePoint = ForeignTradePartnerSeries['points'][number];
 
 async function reconcileArtifact(
-  point: PartnerPoint | ProductPoint,
+  point: TradePoint,
   sourceId: string,
   metadata: Record<string, unknown>,
   transaction: Transaction,
@@ -68,7 +67,7 @@ function payloadFor(
   compilerCode: string,
   name: string,
   publisher: string,
-  point: PartnerPoint | ProductPoint,
+  point: TradePoint,
 ): Record<string, unknown> {
   return {
     recordType: 'PERIOD_INDICATOR',
@@ -88,7 +87,7 @@ function payloadFor(
 }
 
 async function reconcilePoint(
-  point: PartnerPoint | ProductPoint,
+  point: TradePoint,
   indicatorCode: string,
   compilerCode: string,
   name: string,

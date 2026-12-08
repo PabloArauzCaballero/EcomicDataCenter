@@ -253,6 +253,10 @@ jobs:
       - run: python scripts/generate_postman.py
       - name: Confirm generated contracts have no drift
         run: git diff --exit-code -- docs/endpoints/openapi.yaml docs/postman/collection.json
+      # Comprueba el ensamblado local: imagen, migrador, API sana tras NGINX y seeds corriendo
+      # desde el build compilado. NO carga el corpus completo: es el mismo cargador sobre los
+      # mismos archivos que `Seed boot catalogues`, y no cabe en este techo. Lo que si exige es que
+      # la imagen traiga todos los archivos declarados en el manifiesto.
       - name: Run full local Docker workflow
         id: local-docker
         continue-on-error: true
@@ -261,7 +265,9 @@ jobs:
           mkdir -p artifacts/local-stack
           {
             docker compose up --build -d
-            yarn local:seed
+            docker compose run --rm --no-deps api node -e "require('./dist/database/seeds/manifest-resolution').resolveAllPackages().then((all) => console.log(all.length + ' seed packages present in the image'))"
+            docker compose run --rm --no-deps -e SEED_ONLY=bank-virtual-assets api node dist/database/seeds/runners/run-boot-seeds.js
+            yarn local:seed:mock
             SMOKE_BASE_URL=http://127.0.0.1:8080 yarn local:verify
           } > artifacts/local-stack/workflow.log 2>&1
       - name: Capture full local Docker diagnostics

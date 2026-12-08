@@ -127,10 +127,10 @@ describeIntegration('submission round trip', () => {
                * nothing at all.
                */
               rawPayload: {
-                fuente: 'boletín',
-                valor: '6.96',
-                unidad: 'BOB/USD',
-                envio: submissionCode,
+                source: 'boletín',
+                value: '6.96',
+                unit: 'BOB/USD',
+                submission: submissionCode,
               },
               claim: {
                 claimType: 'FACT',
@@ -219,7 +219,7 @@ describeIntegration('submission round trip', () => {
           submissionCode: `IT-RT-${randomUUID().slice(0, 8).toUpperCase()}`,
           items: [
             {
-              rawPayload: { valor: '6.96' },
+              rawPayload: { value: '6.96' },
               claim: {
                 claimType: 'FACT',
                 assertion: 'Una afirmación sin ninguna evidencia que la sostenga en absoluto.',

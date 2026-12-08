@@ -88,11 +88,9 @@ src/database/seeds/runners/boot-seed.public-accounts.ts
 src/database/seeds/runners/boot-seed.vehicle-prices.ts
 src/database/seeds/schemas/annual-register.schema.ts
 src/database/seeds/schemas/bcb-statistics.schema.ts
-src/database/seeds/schemas/bolivia-transport-network.schema.ts
 src/database/seeds/schemas/public-accounts.schema.ts
 src/database/seeds/schemas/tiktok-videos.schema.ts
 src/database/seeds/schemas/vehicle-prices.schema.ts
-src/database/seeds/tests/bank-virtual-assets.spec.ts
 src/database/seeds/tests/business-registry-flows.spec.ts
 src/database/seeds/tests/company-social.spec.ts
 src/database/seeds/tests/currency-rates.spec.ts
@@ -130,7 +128,6 @@ scripts/fiscal/collect-imf-fuel-subsidies.ts
 scripts/fiscal/collect-mefp-debt.ts
 scripts/fiscal/collect-mefp-spnf.ts
 scripts/fiscal/collect-oecd-revenue.ts
-scripts/macro/collect-comtrade-trade-detail.ts
 scripts/macro/collect-corporate-register.ts
 scripts/macro/corporate-pages.ts
 scripts/markets/bcb-currency-table.ts
