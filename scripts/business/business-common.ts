@@ -38,7 +38,7 @@ const CACHE = join(tmpdir(), 'observatorio-business-cache');
  */
 export async function download(
   url: string,
-  init: RequestInit = {},
+  init: Omit<RequestInit, 'body'> & { body?: string | URLSearchParams } = {},
   fresh = process.argv.includes('--fresh'),
 ): Promise<Downloaded> {
   mkdirSync(CACHE, { recursive: true });
