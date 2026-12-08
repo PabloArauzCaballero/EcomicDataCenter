@@ -1,12 +1,14 @@
 import { z } from 'zod';
 import {
-  OFFICIAL_CLASSIFICATION_METHODS,
-  OFFICIAL_DATA_LEVELS,
-  OFFICIAL_GEOFENCE_METHODS,
   OFFICIAL_PLACE_IDENTIFIER,
-  OFFICIAL_POSITION_METHODS,
   OFFICIAL_PUBLISHERS,
 } from './bolivia-national-poi.official-sources';
+import { nationalPoiProvenance } from './bolivia-national-poi.provenance';
+import {
+  CLASSIFICATION_METHODS,
+  DATA_LEVELS,
+  POSITION_METHODS,
+} from './bolivia-national-poi.vocabularies';
 
 /**
  * The places of Bolivia, as two publishers record them.
@@ -31,64 +33,6 @@ import {
  * A place is not a reading. Nothing here is measured, nothing is a series, and
  * nothing carries a value that changes with time.
  */
-
-/** Constant across the delivery, so it is stated once and not 51.849 times. */
-const provenance = z.object({
-  publishers: z.array(z.string().trim().min(2).max(80)).min(1),
-  /**
-   * La version de la fuente que se leyo.
-   *
-   * Overture numera sus entregas `2026-08-19.0` y ese numero es la version. La
-   * ampliacion lee OpenStreetMap en vivo, donde no hay version publicada: lo
-   * unico que la identifica es el dia del snapshot. Se admiten las dos formas
-   * porque las dos son ciertas de su fuente, y ninguna se disfraza de la otra.
-   */
-  release: z
-    .string()
-    .trim()
-    .regex(/^\d{4}-\d{2}-\d{2}(?:\.\d+)?$/u),
-  extractionDate: z.iso.date(),
-  /**
-   * The hash of the nine part hashes the delivery signs itself with.
-   *
-   * Not the hash of any one file: the delivery arrives split, and a fingerprint
-   * over the manifest is reproducible by anyone holding the same nine parts, in
-   * any order and however they unpacked them.
-   */
-  deliverySha256: z
-    .string()
-    .trim()
-    .regex(/^[0-9a-f]{64}$/u),
-  deliveryReportSha256: z
-    .string()
-    .trim()
-    .regex(/^[0-9a-f]{64}$/u),
-  /**
-   * The delivery, named as what it is.
-   *
-   * Three upstream addresses feed this corpus and no single one of them is
-   * where it came from: it came as files. Naming one would describe half the
-   * places with the other half's provenance, so the artifact is named for the
-   * package and every place keeps its own dataset address.
-   */
-  deliveryUri: z.string().trim().min(12).max(400),
-  upstreamDatasets: z.array(z.string().trim().min(12).max(400)).min(1),
-  /** Every licence the upstream records arrive under, named for the reader. */
-  licences: z.array(z.string().trim().min(2).max(80)).min(1),
-  /*
-   * `declared_municipality` es el del registro mercantil: nadie acoto nada, la
-   * sociedad declaro en que municipio esta. Es el mas debil de los tres y por
-   * eso tiene nombre propio en vez de pasar por uno de los otros dos.
-   */
-  geofenceMethod: z.enum([
-    'country_polygon',
-    'osm_administrative_area',
-    'declared_municipality',
-    ...OFFICIAL_GEOFENCE_METHODS,
-  ]),
-  countryCode: z.literal('BO'),
-  catalogueFamilies: z.number().int().positive(),
-});
 
 const place = z
   .object({
@@ -199,43 +143,7 @@ const place = z
      * rests on a coarse match.
      */
     genericFamily: z.boolean(),
-    classificationMethod: z.enum([
-      'clave_exacta_catalogo_v3',
-      'puente_semantico_osm_catalogo_v3',
-      'puente_explicito_tags_osm_a_codigos_existentes',
-      'puente_explicito_tags_osm_a_catalogo_2330',
-      /*
-       * El puente que clasifica salud contra las seis familias que ningun
-       * catalogo traia — `POSTA_SANITARIA`, `PUESTO_DE_SALUD`, `CLINICA_PRIVADA`,
-       * `POLICONSULTORIO`, `CAJA_DE_SALUD`, `CONSULTORIO_ODONTOLOGICO` — y que
-       * este corpus anoto a mano el 2026-09-23. Un lugar de salud que cayo en un
-       * codigo que el anexo o el catalogo de 2.330 ya decidian sigue marcado
-       * `puente_explicito_tags_osm_a_codigos_existentes`; este valor es solo para
-       * los seis que no tenian donde caer.
-       */
-      'puente_explicito_tags_osm_a_catalogo_salud_manual_2026',
-      /*
-       * La etiqueta de OpenStreetMap llevo a una familia que ningun catalogo
-       * entregado definia y que el observatorio anadio para esta carga —mina,
-       * cantera, cultivo, matadero—. Se distingue de las otras dos para que
-       * quien lea un `is_regulated` sepa que lo decidio el propio observatorio.
-       */
-      'puente_explicito_tags_osm_a_familias_ampliadas',
-      'respaldo_generico_objeto_social_no_confirma_actividad_del_local',
-      /*
-       * Las dos formas en que la clasificacion no la hizo nadie aqui: la
-       * escribio el propio publicador. El regulador sanitario habilita cada
-       * farmacia bajo un tipo —«FARMACIA PRIVADA UNIPERSONAL»— y una entidad
-       * nombra el canal de su sede —«AGENCIA»—. Es la clasificacion mas firme
-       * cuando el publicador es quien licencia, y la mas interesada cuando el
-       * publicador es el propio sujeto; el campo dice cual de las dos es.
-       */
-      'tipo_declarado_por_el_regulador_sanitario',
-      'canal_declarado_por_la_entidad_en_su_propio_directorio',
-      // Ver `scripts/places/build_overture_refresh_seed.py`.
-      'categoria_overture_por_familia_ya_asignada_en_el_corpus',
-      ...OFFICIAL_CLASSIFICATION_METHODS,
-    ]),
+    classificationMethod: z.enum(CLASSIFICATION_METHODS),
     /**
      * The publisher's own category that the family was matched from.
      *
@@ -265,42 +173,8 @@ const place = z
      * middle of a field. Null for the Overture half, which publishes no such
      * field; `original_osm_node` is a point the mapper themself placed.
      */
-    positionMethod: z
-      .enum([
-        'original_osm_node',
-        'centroid_main_ring_inside_area',
-        'original_outer_boundary_vertex',
-        'nodo_osm_original',
-        'centro_bbox_objeto_osm_no_es_entrada',
-        'coordenada_declarada_en_registro_no_entrada_verificada',
-        /*
-         * Publicada, que no es declarada ni medida. La lista de farmacias trae
-         * la coordenada en la propia hoja del regulador y 3.371 de las 5.011
-         * llevan doce decimales o mas: nadie declara nanometros, asi que el
-         * punto salio de un calculo que la hoja no explica. Lo mismo vale para
-         * el mapa que un banco pone en su buscador de sucursales.
-         */
-        'coordenada_publicada_por_el_regulador_no_entrada_verificada',
-        'coordenada_publicada_por_la_entidad_no_entrada_verificada',
-        ...OFFICIAL_POSITION_METHODS,
-      ])
-      .nullable(),
-    dataLevel: z.enum([
-      'A_MAYOR_CONFIANZA_Y_CONTACTO_PUBLICADO',
-      'B_REGISTRO_CARTOGRAFICO',
-      'CONTACTO_Y_DIRECCION_PUBLICADOS',
-      'NOMBRE_ACTIVIDAD_Y_COORDENADAS',
-      'NOMBRE_CATEGORIA_Y_COORDENADAS',
-      'REGISTRO_PUBLICO_UBICACION_DECLARADA',
-      /*
-       * Un registro sanitario dice mas que un registro mercantil y menos que
-       * una visita: nombra el establecimiento, la direccion, el numero de la
-       * resolucion que lo habilito y la fecha de esa resolucion. Lo que no
-       * dice —y la propia agencia lo advierte— es que siga abierto hoy.
-       */
-      'REGISTRO_SANITARIO_DIRECCION_DECLARADA',
-      ...OFFICIAL_DATA_LEVELS,
-    ]),
+    positionMethod: z.enum(POSITION_METHODS).nullable(),
+    dataLevel: z.enum(DATA_LEVELS),
     /*
      * Sesenta, y no cuarenta: en la ampliacion hay un telefono de 42
      * caracteres —tres numeros pegados sin separador, tal como un mapeador los
@@ -375,7 +249,7 @@ const place = z
 export const boliviaNationalPoiSchema = z
   .object({
     dataset: z.literal('bolivia-national-poi-v3'),
-    provenance,
+    provenance: nationalPoiProvenance,
     places: z.array(place).min(1),
   })
   .strict();

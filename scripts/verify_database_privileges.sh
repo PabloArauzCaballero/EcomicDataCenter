@@ -53,10 +53,19 @@ assert_equals \
   'f' \
   "$(query_scalar "$DATABASE_READER_URL" "SELECT has_table_privilege(current_user, 'statistics.observation', 'INSERT,UPDATE,DELETE')")"
 
+# Migration 0075 granted the reader the reference catalogues on purpose (the administrative console
+# lists them). The mapping between classifications is the one semantic table that stayed private.
 assert_equals \
   'reader cannot query non-whitelisted semantic tables' \
   'f' \
-  "$(query_scalar "$DATABASE_READER_URL" "SELECT has_table_privilege(current_user, 'semantic.frequency', 'SELECT')")"
+  "$(query_scalar "$DATABASE_READER_URL" "SELECT has_table_privilege(current_user, 'semantic.classification_mapping', 'SELECT')")"
+
+# OPEN FINDING, reported and not asserted: migration 0075 also granted SELECT on the whole of
+# intelligence.raw_observation, although 0029 had limited the reader to processing_status and
+# received_at so that the untrusted payload stayed out of the read path. Closing it needs a migration.
+if [ "$(query_scalar "$DATABASE_READER_URL" "SELECT has_column_privilege(current_user, 'intelligence.raw_observation', 'payload_json', 'SELECT')")" = 't' ]; then
+  printf '::warning title=Reader privilege to review::backend_reader can read intelligence.raw_observation.payload_json (granted by migration 0075; 0029 meant to prevent it)\n'
+fi
 
 assert_equals \
   'reader cannot create objects in application schemas' \

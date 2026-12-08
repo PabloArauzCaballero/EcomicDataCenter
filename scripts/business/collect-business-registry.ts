@@ -28,9 +28,12 @@ import type { RegisterSeries } from '../macro/annual-register-shape';
  * Se corre con `yarn business:registry` (`--fresh` para no usar la copia local).
  */
 
+/** El bloque tal como llega: `datos` es el nombre que le pone la respuesta del SIIP. */
+type SiipWireBlock = Readonly<Record<'datos', readonly number[]>> & { readonly name: string | null };
+
 interface SiipBlock {
   readonly name: string | null;
-  readonly datos: readonly number[];
+  readonly figures: readonly number[];
 }
 
 type Level = RegisterSeries['level'];
@@ -84,7 +87,8 @@ async function siip(flag: string, departamento: string): Promise<{ blocks: SiipB
     body,
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
   });
-  const blocks = JSON.parse(doc.bytes.toString('utf-8')) as SiipBlock[];
+  const wire = JSON.parse(doc.bytes.toString('utf-8')) as SiipWireBlock[];
+  const blocks = wire.map((block) => ({ name: block.name, figures: block['datos'] }));
   if (blocks[0]?.name !== 'gestiones') throw new Error(`SIIP ${flag}/${departamento}: forma inesperada`);
   return { blocks, doc };
 }
@@ -96,7 +100,7 @@ async function siipSeries(
   describe: (name: string) => { code: string; label: string; level: Level; group: string } | null,
 ): Promise<Map<string, Map<string, number>>> {
   const { blocks, doc } = await siip(flag, departamento);
-  const years = blocks[0]!.datos;
+  const years = blocks[0]!.figures;
   const totals = new Map<string, Map<string, number>>();
   for (const block of blocks.slice(1)) {
     /*
@@ -105,13 +109,13 @@ async function siipSeries(
      * se sabe nombrar, y eso detiene la corrida.
      */
     if (block.name === null) {
-      if (block.datos.some((cifra) => cifra !== 0)) throw new Error(`SIIP ${flag}/${departamento}: bloque sin nombre con cifras`);
+      if (block.figures.some((cifra) => cifra !== 0)) throw new Error(`SIIP ${flag}/${departamento}: bloque sin nombre con cifras`);
       continue;
     }
     const series = describe(block.name);
     if (!series) continue;
     years.forEach((year, index) => {
-      const cifra = block.datos[index];
+      const cifra = block.figures[index];
       if (year > SIIP_LAST_YEAR || cifra === undefined) return;
       const excerpt = JSON.stringify({ flag, departamento, name: block.name, gestion: year, cifra });
       addCount(series.code, series.label, series.level, series.group, String(year), String(cifra), {

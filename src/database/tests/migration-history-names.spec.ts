@@ -90,7 +90,7 @@ describe('renameRenumberedMigrations', () => {
   });
 
   it('never touches a name that was not renumbered', async () => {
-    const query = jest.fn((_sql: string, _options?: unknown) =>
+    const query = jest.fn<Promise<Array<{ relation: string }>>, [string, unknown?]>(() =>
       Promise.resolve([{ relation: 'x' }]),
     );
     const database = { query } as unknown as Sequelize;

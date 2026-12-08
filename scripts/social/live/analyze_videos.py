@@ -36,10 +36,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from live_lexicon import DEPARTMENTS, FOREIGN, PRODUCT_RUBRO, RUBROS, departments_in, fold, prices_in, products_in, words_to_digits  # noqa: E402
+from live_lexicon import DEPARTMENTS, PRODUCT_RUBRO, RUBROS, fold, prices_in, products_in, words_to_digits  # noqa: E402
 from live_load import la_paz, parallel_rate, pseudonym, read_jsonl, seller_key  # noqa: E402
 from live_products import GENERIC_PRODUCTS  # noqa: E402
 from video_trends import account_floor, coverage_by_year, load_history, merge_videos, trend_ids, trends  # noqa: E402
+from video_accounts import TACTICS, classify_account  # noqa: E402
+
 
 ROOT = HERE.parents[2]
 # `OBS_ARTIFACTS` apunta a otra carpeta de artefactos (un árbol de trabajo no trae la del checkout principal).
@@ -47,20 +49,6 @@ ARTIFACTS = Path(os.environ.get("OBS_ARTIFACTS") or ROOT / "artifacts")
 RAW = ARTIFACTS / "video-raw"
 HISTORY = ARTIFACTS / "video-history"
 SEED = ROOT / "src" / "database" / "seeds" / "boot" / "tiktok-videos.json"
-
-TACTICS: dict[str, re.Pattern[str]] = {
-    "PRECIO": re.compile(r"\b(precio|bs\.?\s?\d|\d+\s?bs\b|bolivianos|a solo|desde \d|oferta de \d)"),
-    "ENVIO": re.compile(r"\b(envio|envios|delivery|enviamos|a todo bolivia|a domicilio|encomienda|entrega)"),
-    "CONTACTO": re.compile(r"(whatsapp|wsp|wasap|\binbox\b|\bdm\b|escribenos|escribeme|contacto|al privado|\+?591|\b[67]\d{7}\b|link en (la )?bio)"),
-    "PROMO": re.compile(r"\b(oferta|promo|promocion|descuento|liquidacion|remate|2x1|rebaja|outlet|black friday|cyber)"),
-    "LIVE": re.compile(r"(\blive\b|\ben ?vivo\b|#live|transmision|hoy a las \d)"),
-    "SORTEO": re.compile(r"\b(sorteo|rifa|giveaway|ganador|premio)"),
-    "MAYOR": re.compile(r"\b(por mayor|al por mayor|mayorista|docena|por cantidad)"),
-    "NUEVO_STOCK": re.compile(r"\b(llego|llegaron|nuevo stock|novedades|nueva coleccion|recien llegado|reposicion|stock)"),
-    "UNBOXING": re.compile(r"\b(abriendo|unboxing|desempacando|abrimos)"),
-    "PEDIDOS": re.compile(r"\b(empacando|pedidos|pedido|preparando pedidos)"),
-}
-BOLIVIA = re.compile(r"(bolivia|🇧🇴|\bbs\b|bolivianos|\+?591|\bscz\b|\blpz\b|\bcbba\b)")
 MIN_PRICE_BS, MAX_PRICE_BS = 0.5, 50_000
 COMMERCIAL = {"VENTA", "GASTRONOMIA"}
 # La semilla debe pesar menos de 6 MB. Con la historia profunda (decenas de miles de videos) se recortan de
@@ -87,41 +75,6 @@ def latest_rows() -> tuple[dict[str, dict], dict[str, dict], list[str], dict[str
         row.setdefault("run", today)
     only_history = sum(1 for key in videos if key not in raw)
     return videos, profiles, [run.name for run in runs], history_coverage, only_history
-
-
-def classify_account(profile: dict, captions: list[str]) -> dict:
-    bio = fold(f"{profile.get('nickname') or ''} {profile.get('bio') or ''}")
-    text = " ".join([bio, *captions])
-    products: Counter[str] = Counter()
-    for product in products_in(bio):
-        products[product] += 3
-    for caption in captions:
-        for product in products_in(caption):
-            products[product] += 1
-    by_rubro: Counter[str] = Counter()
-    for product, weight in products.items():
-        if product not in GENERIC_PRODUCTS or len(products) == 1:
-            by_rubro[PRODUCT_RUBRO[product]] += weight
-    rubro = by_rubro.most_common(1)[0][0] if by_rubro else None
-    priced = sum(1 for caption in captions if prices_in(caption))
-    selling = priced + sum(1 for caption in captions if TACTICS["ENVIO"].search(caption) or TACTICS["CONTACTO"].search(caption))
-    if rubro == "GASTRONOMIA":
-        kind = "GASTRONOMIA"
-    elif rubro == "ENTRETENIMIENTO" or (rubro is None and re.search(r"(musica|cantante|gamer|gaming|free ?fire|dj\b|show|batalla)", text)):
-        kind = "ENTRETENIMIENTO"
-    elif rubro and selling:
-        kind = "VENTA"
-    else:
-        kind = None
-    places = departments_in(bio) or departments_in(text)
-    bolivian = bool(places) or bool(BOLIVIA.search(text))
-    foreign = bool(FOREIGN.search(bio)) and not bolivian
-    return {
-        "kind": kind,
-        "rubro": rubro or ("ENTRETENIMIENTO" if kind == "ENTRETENIMIENTO" else None),
-        "city": Counter(places).most_common(1)[0][0] if places else None,
-        "bolivian": bolivian and not foreign,
-    }
 
 
 def main() -> None:

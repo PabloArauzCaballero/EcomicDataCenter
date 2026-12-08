@@ -95,11 +95,8 @@ async function listVideos(
     await page.waitForTimeout(3_000);
     // La grilla de la pestaña Videos viene en `ytInitialData`: `lockupViewModel` (diseño nuevo) o `videoRenderer`.
     // Se pasa como cadena: tsx inyecta `__name` en las funciones y la página no lo conoce.
-    const cards = (await page.evaluate(WALK_SCRIPT)) as Array<{
-      id: string;
-      title: string;
-      published: string | null;
-    }>;
+    const cards: Array<{ id: string; title: string; published: string | null }> =
+      await page.evaluate(WALK_SCRIPT);
     return cards.slice(0, limit);
   } finally {
     await page.close();

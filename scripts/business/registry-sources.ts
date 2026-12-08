@@ -95,21 +95,21 @@ export const LEGAL_FORMS: readonly { key: string; label: string; pattern: RegExp
  * Son las mismas posiciones de byte en las dos tablas; se devuelven a su letra
  * sólo dentro de una palabra, para no tocar una raya o unos puntos suspensivos.
  */
-const MAC_ROMAN: Readonly<Record<string, string>> = {
-  '·': 'á',
-  È: 'é',
-  Ì: 'í',
-  Û: 'ó',
-  '˙': 'ú',
-  Ò: 'ñ',
-  '¸': 'ü',
-};
+const MAC_ROMAN: ReadonlyMap<string, string> = new Map([
+  ['·', 'á'],
+  ['È', 'é'],
+  ['Ì', 'í'],
+  ['Û', 'ó'],
+  ['˙', 'ú'],
+  ['Ò', 'ñ'],
+  ['¸', 'ü'],
+]);
 
 export function repairAccents(printed: string): string {
   return printed
     .replace(/Ɵ/gu, 'ti')
     .replace(/ơ/gu, 'tí')
-    .replace(/(?<=\p{L})[·ÈÌÛ˙Ò¸]|[·ÈÌÛ˙Ò¸](?=\p{L})/gu, (glyph) => MAC_ROMAN[glyph] ?? glyph);
+    .replace(/(?<=\p{L})[·ÈÌÛ˙Ò¸]|[·ÈÌÛ˙Ò¸](?=\p{L})/gu, (glyph) => MAC_ROMAN.get(glyph) ?? glyph);
 }
 
 /** La clave de un tipo societario escrito como sea. */
