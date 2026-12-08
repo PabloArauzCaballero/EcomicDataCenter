@@ -50,7 +50,8 @@ export const bbvYieldsSchema = z.object({
         .strict(),
     )
     .min(1)
-    .max(20_000),
+    // About sixty rates a session: room for several years of daily collection.
+    .max(200_000),
 });
 
 export type BbvYields = z.infer<typeof bbvYieldsSchema>;
