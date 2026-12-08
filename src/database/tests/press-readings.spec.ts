@@ -4,6 +4,10 @@ import {
   functions,
   termReadingView,
 } from '../migration-sql/0093-read-each-press-note-once.view';
+import {
+  classificationCases,
+  functions as widerFunctions,
+} from '../migration-sql/0112-widen-the-watchlist-to-every-subject.view';
 import { readPressNotes } from '../press-readings';
 
 describe('readPressNotes', () => {
@@ -74,5 +78,55 @@ describe('migration 0093 SQL', () => {
   it('reads a batch at a time and never more than asked', () => {
     expect(fillFunction).toContain('LIMIT batch_size');
     expect(fillFunction).toContain('SECURITY DEFINER');
+  });
+});
+
+describe('migration 0112 SQL', () => {
+  it('adds the health and education branches before the first social one', () => {
+    const cases = classificationCases();
+    expect(cases.match(/~ ANY \(ARRAY\[/g)).toHaveLength(50);
+    const health = cases.indexOf("THEN 'SALUD'");
+    const education = cases.indexOf("THEN 'EDUCACION'");
+    const social = cases.indexOf("THEN 'SOCIAL'");
+    expect(health).toBeGreaterThan(cases.indexOf("THEN 'INFRAESTRUCTURA'"));
+    expect(health).toBeLessThan(education);
+    expect(education).toBeLessThan(social);
+  });
+
+  it('keeps tone and region exactly as the 0071 wrote them', () => {
+    const tail = (sql: string): string =>
+      sql.slice(sql.indexOf('END AS topic'), sql.indexOf('END AS region'));
+    expect(tail(widerFunctions)).toBe(tail(functions));
+  });
+
+  it('reads at least 300 subjects with unique codes, health split into its own terms', () => {
+    const hits = widerFunctions.slice(widerFunctions.indexOf('press_term_hits(searchable'));
+    const codes = [...hits.matchAll(/^ {4}\('([A-Z_0-9]+)', '[^']*', '([A-Z_]+)',/gm)];
+    expect(codes.length).toBeGreaterThanOrEqual(300);
+    expect(new Set(codes.map((code) => code[1])).size).toBe(codes.length);
+    expect(codes.filter((code) => code[2] === 'SALUD').length).toBeGreaterThanOrEqual(30);
+  });
+
+  /** The patterns of one subject, with PostgreSQL's word anchors read as `\b`. */
+  const matcher = (term: string): RegExp => {
+    const line = widerFunctions.split('\n').find((row) => row.startsWith(`    ('${term}',`)) ?? '';
+    const list = line.slice(line.indexOf('ARRAY[') + 'ARRAY['.length, line.lastIndexOf('])'));
+    const patterns = [...list.matchAll(/'([^']+)'/g)].map((found) => found[1] ?? '');
+    expect(patterns.length).toBeGreaterThan(0);
+    return new RegExp(patterns.join('|').replace(/\\[mM]/g, '\\b'));
+  };
+
+  it.each([
+    ['SUS', 'el banco abre sus agencias', 'afiliados al sus esperan ficha'],
+    ['HOSPITALES', 'feria internacional de santa cruz', 'suben las internaciones en uti'],
+    ['DESINFORMACION', 'la planta de urea de bulo bulo', 'circulan bulos en redes'],
+    ['ACCIDENTES_TRANSITO', 'choquehuanca y el diputado choque', 'choque frontal en la via'],
+    ['HOMICIDIOS', 'obras ejecutadas hace un ano', 'ejecutado a tiros en montero'],
+    ['URBANISMO', 'perdida catastrofica de cosechas', 'actualizan el catastro'],
+    ['EDUCACION', 'estudio de mercado', 'marcha de estudiantes en el alto'],
+    ['SALUD', 'un saludo a la feria', 'protocolo de bioseguridad'],
+  ])('reads %s in its own sense only', (term, unrelated, related) => {
+    expect(unrelated).not.toMatch(matcher(term));
+    expect(related).toMatch(matcher(term));
   });
 });
