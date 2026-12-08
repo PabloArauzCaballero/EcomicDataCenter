@@ -1,6 +1,16 @@
-import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  fetchChapterNames,
+  fetchPartnerNames,
+  fetchYear,
+  isAggregateRow,
+  PAUSE_MS,
+  sleep,
+  type Flow,
+  type Row,
+  type YearFetch,
+} from './comtrade-detail-registry';
 
 /**
  * Amplía el comercio exterior declarado: por país socio y por producto.
@@ -66,138 +76,18 @@ import { join } from 'node:path';
  * Run con `yarn trade-detail:collect`.
  */
 
-const BASE = 'https://comtradeapi.un.org/public/v1/preview/C/A/HS';
-const REFERENCE_BASE = 'https://comtradeapi.un.org/files/v1/app/reference';
-/** Código de Bolivia como reportero en el registro. */
-const REPORTER = 68;
 const PUBLISHER = 'NACIONES UNIDAS';
-const UA = 'Mozilla/5.0 (compatible; ObservatorioEconomicoBO/1.0)';
 const PARTNERS_SEED = join('src', 'database', 'seeds', 'boot', 'foreign-trade-partners.json');
 const PRODUCTS_SEED = join('src', 'database', 'seeds', 'boot', 'foreign-trade-products.json');
 /** Primer año pedido por el encargo; el registro tiene datos desde mucho antes. */
 const FIRST_YEAR = 2020;
-/** El endpoint «preview» tiene límite de frecuencia; mismo margen que el colector hermano. */
-const PAUSE_MS = 1_500;
-const ATTEMPTS = 4;
 /** Cuántos socios o productos publicar por flujo, ordenados por valor acumulado. */
 const TOP_N = 20;
-
-interface Row {
-  readonly motCode: number;
-  readonly customsCode: string;
-  readonly partner2Code: number;
-  readonly partnerCode: number;
-  readonly cmdCode: string;
-  readonly primaryValue: number | null;
-}
-
-type FlowCode = 'X' | 'M';
-
-interface Flow {
-  readonly code: FlowCode;
-  readonly verb: string;
-}
 
 const FLOWS: readonly Flow[] = [
   { code: 'X', verb: 'Exportaciones' },
   { code: 'M', verb: 'Importaciones' },
 ];
-
-function sleep(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
-async function fetchWithRetry(url: string, label: string): Promise<{ bytes: Buffer; url: string }> {
-  let failure = 'sin intentos';
-  for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
-    try {
-      const response = await fetch(url, {
-        headers: { 'User-Agent': UA },
-        signal: AbortSignal.timeout(45_000),
-      });
-      if (response.ok) return { bytes: Buffer.from(await response.arrayBuffer()), url };
-      failure = `respondio ${response.status}`;
-    } catch (error: unknown) {
-      failure = error instanceof Error ? error.message : 'fallo de red';
-    }
-    await sleep(PAUSE_MS * attempt * 2);
-  }
-  throw new Error(`${label}: el registro ${failure} tras ${ATTEMPTS} intentos`);
-}
-
-/**
- * Las filas que valen el total: sin desglose por modo de transporte, por
- * procedimiento aduanero ni por segundo socio. Mismo filtro que el colector
- * del total nacional, aplicado ahora a cada socio o a cada capítulo por
- * separado en vez de al mundo entero.
- */
-function isAggregateRow(row: Row): boolean {
-  return row.motCode === 0 && row.customsCode === 'C00' && row.partner2Code === 0;
-}
-
-/** Nombres de los 310 socios del registro, en inglés, tal como el registro los declara. */
-async function fetchPartnerNames(): Promise<ReadonlyMap<number, string>> {
-  const { bytes } = await fetchWithRetry(`${REFERENCE_BASE}/partnerAreas.json`, 'lista de socios');
-  const parsed = JSON.parse(bytes.toString('utf-8')) as {
-    results: ReadonlyArray<{ PartnerCode: string; PartnerDesc: string }>;
-  };
-  const names = new Map<number, string>();
-  for (const entry of parsed.results) {
-    const code = Number(entry.PartnerCode);
-    if (Number.isFinite(code)) names.set(code, entry.PartnerDesc);
-  }
-  return names;
-}
-
-/** Nombres de los 97 capítulos de dos dígitos del Sistema Armonizado (edición HS6/2022). */
-async function fetchChapterNames(): Promise<ReadonlyMap<string, string>> {
-  const { bytes } = await fetchWithRetry(`${REFERENCE_BASE}/H6.json`, 'lista de capitulos');
-  const parsed = JSON.parse(bytes.toString('utf-8')) as {
-    results: ReadonlyArray<{ id: string; text: string }>;
-  };
-  const names = new Map<string, string>();
-  for (const entry of parsed.results) {
-    if (/^\d{2}$/u.test(entry.id)) names.set(entry.id, entry.text);
-  }
-  return names;
-}
-
-interface YearFetch {
-  readonly year: number;
-  readonly rows: readonly Row[];
-  readonly bytes: Buffer;
-  readonly url: string;
-  readonly sha256: string;
-  readonly retrievedAt: string;
-}
-
-async function fetchYear(flow: Flow, year: number, query: string, label: string): Promise<YearFetch> {
-  const url = `${BASE}?reporterCode=${REPORTER}&period=${year}&flowCode=${flow.code}${query}`;
-  const { bytes } = await fetchWithRetry(url, `${label} ${flow.code} ${year}`);
-  const parsed = JSON.parse(bytes.toString('utf-8')) as { data?: readonly Row[]; count?: number };
-  const rows = parsed.data ?? [];
-  // El nivel «preview» corta la respuesta en 500 filas y lo dice en `count`
-  // sin devolver el resto: 2024 y 2025 ya rozan ese techo con el filtro de
-  // abajo puesto, y sin él lo superan y faltan socios grandes sin que la
-  // respuesta lo señale de otro modo. Cortar la corrida es preferible a
-  // escribir una siembra que calla un socio como si hubiera dejado de
-  // comerciar.
-  if (parsed.count === 500 || rows.length >= 500) {
-    throw new Error(
-      `${label} ${flow.code} ${year}: la respuesta llego al tope de 500 filas del nivel gratuito; ` +
-        'el desglose de este año se truncó y no se puede confiar en él sin estrechar más el filtro.',
-    );
-  }
-  const retrievedAt = `${new Date().toISOString().slice(0, 19)}Z`;
-  return {
-    year,
-    rows,
-    bytes,
-    url,
-    sha256: createHash('sha256').update(bytes).digest('hex'),
-    retrievedAt,
-  };
-}
 
 interface Point {
   readonly period: string;
@@ -270,7 +160,9 @@ async function collectByPartner(
   }
   // partnerCode 0 es «Mundo», el mismo total que ya cubre foreign-trade.json;
   // se excluye aquí para no duplicar esa serie con otro nombre.
-  const byPartner = accumulate(fetches, (row) => (row.partnerCode !== 0 ? row.partnerCode : undefined));
+  const byPartner = accumulate(fetches, (row) =>
+    row.partnerCode !== 0 ? row.partnerCode : undefined,
+  );
   const top = rankTopN(byPartner, TOP_N);
   console.log(`  ${flow.code}: ${top.length} socios publicados de ${byPartner.size} declarados`);
 
@@ -306,12 +198,19 @@ async function collectByProduct(
     // el mismo filtro de socios evita el mismo tope de 500 filas, que 2025
     // alcanza sin él.
     fetches.push(
-      await fetchYear(flow, year, '&partnerCode=0&cmdCode=AG2&motCode=0&customsCode=C00', 'productos'),
+      await fetchYear(
+        flow,
+        year,
+        '&partnerCode=0&cmdCode=AG2&motCode=0&customsCode=C00',
+        'productos',
+      ),
     );
     console.log(`  productos ${flow.code} ${year}`);
     await sleep(PAUSE_MS);
   }
-  const byChapter = accumulate(fetches, (row) => (/^\d{2}$/u.test(row.cmdCode) ? row.cmdCode : undefined));
+  const byChapter = accumulate(fetches, (row) =>
+    /^\d{2}$/u.test(row.cmdCode) ? row.cmdCode : undefined,
+  );
   const top = rankTopN(byChapter, TOP_N);
   console.log(`  ${flow.code}: ${top.length} capitulos publicados de ${byChapter.size} declarados`);
 
@@ -337,7 +236,10 @@ async function main(): Promise<void> {
   for (let year = FIRST_YEAR; year <= closed; year += 1) years.push(year);
   console.log(`\ncomercio exterior detallado  (${FIRST_YEAR}-${closed})`);
 
-  const [partnerNames, chapterNames] = await Promise.all([fetchPartnerNames(), fetchChapterNames()]);
+  const [partnerNames, chapterNames] = await Promise.all([
+    fetchPartnerNames(),
+    fetchChapterNames(),
+  ]);
   await sleep(PAUSE_MS);
 
   const partnerSeries: unknown[] = [];
@@ -349,7 +251,9 @@ async function main(): Promise<void> {
 
   writeFileSync(PARTNERS_SEED, `${JSON.stringify({ series: partnerSeries }, null, 2)}\n`, 'utf-8');
   writeFileSync(PRODUCTS_SEED, `${JSON.stringify({ series: productSeries }, null, 2)}\n`, 'utf-8');
-  console.log(`  -> ${partnerSeries.length} series de socios, ${productSeries.length} series de productos`);
+  console.log(
+    `  -> ${partnerSeries.length} series de socios, ${productSeries.length} series de productos`,
+  );
 }
 
 main().catch((error: unknown) => {

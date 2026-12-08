@@ -24,195 +24,37 @@ Uso (siempre con el venv del proyecto y -I):
   python -I collect_video_history.py --all                             # F2: todas, de mayor a menor videoCount
   python -I collect_video_history.py --all --retry-error               # reanudar cuentas cortadas por ERROR
 """
+
 from __future__ import annotations
 
 import argparse
-import itertools
 import json
-import re
 import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
-OUT = ROOT / 'artifacts' / 'video-history'
-PROFILES = ROOT / 'artifacts' / 'video-raw' / '2026-10-06' / 'profiles.jsonl'
-LIVE_RAW = ROOT / 'artifacts' / 'live-raw'
+# `python -I` no añade la carpeta del script a la ruta de importación.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from video_history_extractor import CAPTCHA_RE, Captcha, LoginWall, build_extractor  # noqa: E402
+from video_history_store import (
+    OUT,
+    iso_day,
+    load_accounts,
+    log,
+    now_iso,
+    read_saved,
+    read_state,
+    slim,
+    write_state,
+)  # noqa: E402
+
 
 CUTOFF = int(datetime(2021, 10, 8, tzinfo=timezone.utc).timestamp())
 WINDOW = 200
 MAX_RETRIES = 6
-EMPTY_END = 12
 BACKOFF = [5, 10, 20, 40, 80, 120]
-CAPTCHA_RE = re.compile(r'captcha|verif(?:y|ication)|are you human|security check', re.I)
-LOGIN_RE = re.compile(r'log ?in|private|sign ?in|requires? authentication', re.I)
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-
-
-def log(msg: str) -> None:
-    print(f'{datetime.now().strftime("%H:%M:%S")} {msg}', flush=True)
-
-
-def iso_day(ts: int | None) -> str | None:
-    return datetime.fromtimestamp(ts, timezone.utc).strftime('%Y-%m-%d') if ts else None
-
-
-class Captcha(Exception):
-    pass
-
-
-class LoginWall(Exception):
-    pass
-
-
-def build_extractor():
-    """TikTokUserIE con el paginador reanudable desde un cursor propio."""
-    import yt_dlp
-    from yt_dlp.extractor.tiktok import TikTokUserIE, TikTokIE
-    from yt_dlp.networking.impersonate import ImpersonateTarget
-    from yt_dlp.utils import ExtractorError
-
-    class Quiet:
-        def debug(self, m): pass
-        def info(self, m): pass
-        def warning(self, m): log(f'  yt-dlp aviso: {m}'[:300])
-        def error(self, m): log(f'  yt-dlp error: {m}'[:300])
-
-    ydl = yt_dlp.YoutubeDL({
-        'quiet': True, 'no_warnings': False, 'logger': Quiet(),
-        'extract_flat': True,
-        'impersonate': ImpersonateTarget('chrome'),
-        'extractor_retries': 10,
-        'sleep_interval_requests': 1,
-        'socket_timeout': 30,
-    })
-
-    class ResumableUser(TikTokUserIE):
-        start_cursor: int | None = None
-        next_cursor: int | None = None
-
-        def _entries(self, sec_uid, user_name, fail_early=False):
-            display_id = user_name or sec_uid
-            seen_ids: set[str] = set()
-            empty_streak = 0
-            cursor = self.start_cursor or int(time.time() * 1e3)
-            for page in itertools.count(1):
-                response = self._download_json(
-                    self._API_BASE_URL, display_id, f'Downloading page {page}',
-                    query=self._build_web_query(sec_uid, cursor))
-                text = json.dumps(response)[:2000] if isinstance(response, dict) else str(response)[:2000]
-                items = [v for v in (response.get('itemList') or []) if isinstance(v, dict) and v.get('id')] \
-                    if isinstance(response, dict) else []
-                if not items and CAPTCHA_RE.search(text) and 'hasMorePrevious' not in text:
-                    raise Captcha(text[:200])
-                batch = []
-                for video in items:
-                    vid = video['id']
-                    if vid in seen_ids:
-                        continue
-                    seen_ids.add(vid)
-                    url = self._create_url(display_id, vid)
-                    batch.append(self.url_result(url, TikTokIE, **self._parse_aweme_video_web(
-                        video, url, vid, extract_flat=True)))
-                old_cursor = cursor
-                last_ct = items[-1].get('createTime') if items else None
-                cursor = int(last_ct * 1e3) if last_ct else None
-                if not cursor or old_cursor == cursor:
-                    cursor = old_cursor - 7 * 86_400_000
-                more = bool(response.get('hasMorePrevious')) if isinstance(response, dict) else False
-                # `hasMorePrevious` llega en False de forma espuria a mitad de historia (medido: alexsg__oficial
-                # cortaba en dic-2022 con 726 de 1.702 y la API seguía devolviendo páginas). Solo se acepta el fin
-                # tras EMPTY_END páginas vacías seguidas retrocediendo 7 días cada vez.
-                empty_streak = 0 if items else empty_streak + 1
-                end = cursor < 1472706000000 or empty_streak >= EMPTY_END
-                yield {'_page': True, 'items': batch, 'cursor': cursor, 'end': end,
-                       'lastTs': int(last_ct) if last_ct else None}
-                if end:
-                    if fail_early and not seen_ids:
-                        raise LoginWall('perfil privado o sin videos visibles')
-                    return
-
-    return ydl, ResumableUser(ydl), ExtractorError
-
-
-def load_accounts(only: list[str] | None) -> list[dict]:
-    accounts: dict[str, dict] = {}
-    if PROFILES.exists():
-        for line in PROFILES.read_text(encoding='utf-8').splitlines():
-            if not line.strip():
-                continue
-            p = json.loads(line)
-            accounts[p['handle']] = {'handle': p['handle'], 'declared': p.get('videoCount'),
-                                     'followers': p.get('followers'), 'src': 'profiles'}
-    cands: dict[str, dict] = {}
-    for f in sorted(LIVE_RAW.glob('*/candidates.jsonl')):
-        for line in f.read_text(encoding='utf-8').splitlines():
-            if not line.strip():
-                continue
-            try:
-                c = json.loads(line)
-            except ValueError:
-                continue
-            h = c.get('handle')
-            if not h or h in accounts:
-                continue
-            # comerciales / gastronomía (kindOf != null) con título o bio
-            if (c.get('commerce') or 0) <= 0 and (c.get('food') or 0) <= 0:
-                continue
-            if not (c.get('title') or c.get('bio')):
-                continue
-            prev = cands.get(h)
-            score = (c.get('bolivia') or 0, c.get('viewers') or 0)
-            if not prev or score > prev['score']:
-                cands[h] = {'handle': h, 'declared': None, 'followers': None, 'src': 'candidates', 'score': score}
-    ordered = sorted(accounts.values(), key=lambda a: -(a['declared'] or 0))
-    ordered += sorted(cands.values(), key=lambda a: a['score'], reverse=True)
-    if only:
-        by = {a['handle']: a for a in ordered}
-        return [by.get(h, {'handle': h, 'declared': None, 'followers': None, 'src': 'manual'}) for h in only]
-    return ordered
-
-
-def read_state(d: Path) -> dict:
-    p = d / 'state.json'
-    if p.exists():
-        try:
-            return json.loads(p.read_text(encoding='utf-8'))
-        except ValueError:
-            pass
-    return {}
-
-
-def write_state(d: Path, st: dict) -> None:
-    tmp = d / 'state.json.tmp'
-    tmp.write_text(json.dumps(st, ensure_ascii=False), encoding='utf-8')
-    tmp.replace(d / 'state.json')
-
-
-def read_saved(d: Path) -> tuple[set[str], int, list[dict]]:
-    ids: set[str] = set()
-    rows: list[dict] = []
-    nwin = 0
-    for f in sorted(d.glob('win-*.jsonl')):
-        nwin = max(nwin, int(f.stem.split('-')[1]))
-        for line in f.read_text(encoding='utf-8').splitlines():
-            if line.strip():
-                r = json.loads(line)
-                ids.add(r['id'])
-                rows.append(r)
-    return ids, nwin, rows
-
-
-def slim(e: dict) -> dict:
-    return {
-        'id': str(e.get('id')), 'ts': e.get('timestamp'), 'views': e.get('view_count'),
-        'likes': e.get('like_count'), 'comments': e.get('comment_count'), 'shares': e.get('repost_count'),
-        'dur': e.get('duration'), 'desc': e.get('description') or e.get('title'),
-    }
 
 
 def collect_account(acc: dict, ydl, ie, ExtractorError, args) -> dict:
