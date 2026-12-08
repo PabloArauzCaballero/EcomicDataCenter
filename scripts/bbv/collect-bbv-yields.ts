@@ -25,11 +25,15 @@ import { join } from 'node:path';
  * and grows forward, which the seed states plainly rather than implying a
  * history it does not have.
  *
- * Run with `yarn bbv:yields`.
+ * Run with `yarn bbv:yields`. The `bbv-yields` workflow runs it on schedule, so
+ * the run fails —rather than passing with nothing new— when the table yields no
+ * rate at all or the session it shows is more than a week old.
  */
 
 const SEED = join('src', 'database', 'seeds', 'boot', 'bbv-yields.json');
 const PAGE = 'https://www.bbv.com.bo/mercados/tasas-de-rendimiento/';
+/** Longer than any run of holidays: past this the page is stuck or misread. */
+const STALE_AFTER_DAYS = 7;
 const UA = 'Mozilla/5.0 (compatible; ObservatorioEconomicoBO/1.0)';
 
 const MONTHS: Record<string, number> = {
@@ -184,6 +188,10 @@ async function main(): Promise<void> {
   const eventDate = sessionDate(page);
   if (!eventDate) throw new Error('La tabla de tasas no declaro su fecha');
   const retrievedAt = `${new Date().toISOString().slice(0, 19)}Z`;
+  const ageDays = (Date.now() - Date.parse(`${eventDate}T00:00:00-04:00`)) / 86_400_000;
+  if (ageDays > STALE_AFTER_DAYS) {
+    throw new Error(`La BBV sigue mostrando la rueda del ${eventDate}`);
+  }
 
   const found: YieldPoint[] = [];
   for (const currency of ['BOB', 'USD', 'UFV']) {
@@ -196,8 +204,7 @@ async function main(): Promise<void> {
     }
   }
   if (!found.length) {
-    console.warn(`La sesion del ${eventDate} no publico ninguna tasa; no se escribe nada`);
-    return;
+    throw new Error(`No se leyo ninguna tasa de la rueda del ${eventDate}; no se escribe nada`);
   }
 
   const sovereign = found.filter((point) => point.issuer === 'TGN' || point.issuer === 'BCB');
