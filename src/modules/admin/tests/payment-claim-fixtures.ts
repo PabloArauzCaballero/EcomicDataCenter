@@ -71,6 +71,8 @@ interface FilingState {
   readonly evidence?: { payment_id: string | null; claim_id: string | null };
   readonly missingAccount?: boolean;
   readonly missingInquiry?: boolean;
+  /** Whether the filing account inherits the inquiry of the open claim (rule 3 of the ownership model). */
+  readonly accountInherits?: boolean;
 }
 
 /** Answers the statements `PaymentClaimRepository.create` issues, one by one. */
@@ -81,6 +83,7 @@ export function filingWriter(state: FilingState = {}) {
     if (sql.includes('FROM operations.subscriber_account') && sql.startsWith('SELECT 1')) {
       return state.missingAccount ? [] : [{ found: 1 }];
     }
+    if (sql.startsWith('SELECT EXISTS')) return [{ owns: state.accountInherits === true }];
     if (sql.includes('FROM operations.service_inquiry')) {
       return state.missingInquiry ? [] : [{ found: 1 }];
     }

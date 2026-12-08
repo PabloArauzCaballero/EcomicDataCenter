@@ -586,7 +586,8 @@ schemas["SubscriberSessionInput"] = obj({
 }, ("email", "password"))
 schemas["SubscriberApiKeyInput"] = obj({
     "label": {"type": "string", "minLength": 1, "maxLength": 80},
-    "maxActiveKeys": {"type": "integer", "minimum": 1, "maximum": 100, "default": 1},
+    "maxActiveKeys": {"type": "integer", "minimum": 1, "maximum": 100, "deprecated": True,
+                      "description": "Optional and IGNORED: the core derives the limit from the account's plan."},
 }, ("label",))
 schemas["SubscriberPasswordInput"] = obj({
     "currentPassword": {"type": "string", "minLength": 1, "maxLength": 200},
@@ -596,6 +597,8 @@ schemas["SubscriberActivationInput"] = obj({
     "token": {"type": "string", "minLength": 16, "maxLength": 200},
     "password": {"type": "string", "minLength": 10, "maxLength": 200},
     "termsVersion": {"type": "string", "minLength": 1, "maxLength": 40},
+    "purpose": {"type": "string", "enum": ["ACTIVATE", "RESET"],
+                "description": "Optional. The kind of token the caller believes it holds; a token of the other purpose is refused. Absent: either is accepted."},
 }, ("token", "password", "termsVersion"))
 schemas["SubscriberUsageInput"] = obj({
     "subscriberAccountId": UUID,
@@ -643,8 +646,15 @@ schemas["SubscriberNoticeClaimInput"] = obj({
 schemas["SubscriberMemberInput"] = obj({
     "email": {"type": "string", "format": "email", "maxLength": 200},
     "fullName": {"type": "string", "minLength": 2, "maxLength": 120},
-    "maxMembers": {"type": "integer", "minimum": 0, "maximum": 100},
-}, ("email", "fullName", "maxMembers"))
+    "maxMembers": {"type": "integer", "minimum": 0, "maximum": 100, "deprecated": True,
+                   "description": "Optional and IGNORED: the core derives the seats from the account's plan."},
+}, ("email", "fullName"))
+schemas["SubscriberMemberInvitation"] = obj({
+    "accepted": {"type": "boolean", "enum": [True]},
+    "inviteToken": {"type": "string", "minLength": 43, "maxLength": 43,
+                    "description": "32 random bytes, base64url. Real when a member was created; an unstored decoy when the e-mail already belongs to a customer. The HTTP answer is identical, which reduces address enumeration; a signed-in owner can still infer it from the member list (a created member appears and takes a seat, a decoy does not): residual risk accepted and bounded by the ten-per-24-hours limit."},
+    "inviteExpiresAt": DATETIME,
+}, ("accepted", "inviteToken", "inviteExpiresAt"))
 schemas["SubscriberPaymentInput"] = obj({
     "amountBob": {"type": "number", "exclusiveMinimum": True, "minimum": 0, "maximum": 9999999999.99},
     "reference": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Yape operation number. Compared as NFKC lowercase ASCII letters and digits; only the separators space - . / _ # and the zero-width U+200B to U+200D and U+FEFF are ignored. Any other character (Cyrillic, accented or other look-alike, symbol, control, tab) is a 400 REFERENCE_INVALID (the code leads the issue message), never dropped; it also needs at least 6 letters or digits, at least 3 different ones and at least one digit (400 PAYMENT_REFERENCE_TOO_SHORT, PAYMENT_REFERENCE_LOW_ENTROPY or PAYMENT_REFERENCE_NO_DIGIT, same lead). Held by one payment that has not been reversed, across all accounts."},
@@ -713,8 +723,13 @@ paths[f"{SITE_SUBS_PATH}/notices/release"] = {"post": with_status(operation(
 paths[f"{SITE_SUBS_PATH}/accounts/{{subscriberAccountId}}/members"] = {
     "get": with_responses(operation("listSubscriberMembers", "Members of an account, oldest first",
                                     SUBS_TAG, SITE_SUBS, parameters=[SUBS_ACCOUNT_PARAM]), {"404": "Unknown account"}),
-    "post": with_responses(with_status(operation("addSubscriberMember", "Invite a member and answer its activation token once; 409 when the e-mail is in use or the plan has no seat left",
-                                                 SUBS_TAG, SITE_SUBS, "SubscriberMemberInput", [SUBS_ACCOUNT_PARAM]), "201", "Member added"), {"404": "Unknown account"}),
+    "post": with_responses(with_status(operation("addSubscriberMember", "Invite a member. Answers 202 with the same body ({data: {accepted, inviteToken, inviteExpiresAt}}) whether or not the e-mail already belongs to a customer (the HTTP answer does not tell; the member list still can); 409 only when the plan has no seat left, 429 INVITE_RATE_LIMIT past ten invitations per account per 24 hours, 422 ACCOUNT_NOT_ENTITLED when the account has no right now",
+                                                 SUBS_TAG, SITE_SUBS, "SubscriberMemberInput", [SUBS_ACCOUNT_PARAM],
+                                                 response_schema=obj({"data": ref("SubscriberMemberInvitation"), "meta": {"type": "object", "additionalProperties": True}}, ("data", "meta"))),
+                                   "202", "Invitation accepted"),
+                           {"404": "Unknown account", "409": "The plan has no seat left (details.reason LIMIT_REACHED)",
+                            "422": "The account has no right now (code and details.reason ACCOUNT_NOT_ENTITLED)",
+                            "429": "Too many invitations (code RATE_LIMITED, details.reason INVITE_RATE_LIMIT) or the HTTP throttle"}),
 }
 paths[f"{SITE_SUBS_PATH}/accounts/{{subscriberAccountId}}/members/{{memberId}}"] = {"get": with_responses(operation(
     "getSubscriberMember", "One member, with its status and sessionVersion",
@@ -727,7 +742,7 @@ paths[f"{SITE_SUBS_PATH}/accounts/{{subscriberAccountId}}/members/{{memberId}}/p
     SUBS_TAG, SITE_SUBS, "SubscriberPasswordInput", [SUBS_ACCOUNT_PARAM, SUBS_MEMBER_PARAM]), "204", "Password changed"),
     {"404": "Unknown member"})}
 paths[f"{SITE_SUBS_PATH}/accounts/{{subscriberAccountId}}/api-keys"] = {"post": with_status(operation(
-    "createSubscriberApiKey", "Mint an API key; the full key is answered once",
+    "createSubscriberApiKey", "Mint an API key; the full key is answered once. 422 ACCOUNT_NOT_ENTITLED when the account has no right now; 409 at the plan's key limit",
     SUBS_TAG, SITE_SUBS, "SubscriberApiKeyInput", [SUBS_ACCOUNT_PARAM]), "201", "Key created")}
 paths[f"{SITE_SUBS_PATH}/accounts/{{subscriberAccountId}}/api-keys/{{apiKeyId}}/revoke"] = {"post": with_status(operation(
     "revokeSubscriberApiKey", "Revoke one API key", SUBS_TAG, SITE_SUBS, parameters=[
@@ -752,7 +767,7 @@ paths[f"{SITE_SUBS_PATH}/claims"] = {
         "filePaymentClaim", "File a «ya pagué» claim for an order. It is a claim, never a payment: no account, paid_until or plan changes. 409 CLAIM_ALREADY_OPEN when the order already has one waiting (details claimId, claimedAt, sameOperationNumber only for the proven owner of that claim, the same account or the same inquiry; a bare identical 409 for anybody else); 422 CLAIM_AMOUNT_MISMATCH (details listPriceBob); 429 CLAIM_LIMIT_REACHED (details limit: ORDER_DAILY_LIMIT, ACCOUNT_OPEN_LIMIT, or for a claim without an account INQUIRY_OPEN_LIMIT, ORIGIN_OPEN_LIMIT or NO_ACCOUNT_BUCKET_FULL; a claim with an account is never blocked by the bucket without one); 404 for an unknown account or inquiry. An operation number that a payment that stands or another claim already holds is accepted and flagged for the operator, not refused",
         SUBS_TAG, SITE_SUBS, "PaymentClaimInput"), "201", "Claim filed OPEN"), {"404": "Unknown account or inquiry"}),
     "get": operation(
-        "getPaymentClaimStatus", "State of the latest claim of an order that is the caller's own (orderCode, optional subscriberAccountId: a claim of an account is returned only to a query naming that account, one without an account only to a query naming the inquiry it is anchored to; neither: null), or claim: null when it has none or is not theirs, the same answer for both; the operation number only by its last 4 characters, no e-mail",
+        "getPaymentClaimStatus", "State of the latest claim of an order that is the caller's own (orderCode, optional subscriberAccountId: a claim of an account is returned only to a query naming that account, one without an account only to a query naming the inquiry it is anchored to, or, while the claim is OPEN, to a query naming the only account of that inquiry whose e-mail is the inquiry's; neither: null), or claim: null when it has none or is not theirs, the same answer for both; the operation number only by its last 4 characters, no e-mail",
         SUBS_TAG, SITE_SUBS, parameters=[
             {"name": "orderCode", "in": "query", "required": True, "schema": {"type": "string", "maxLength": 40}},
             {"name": "subscriberAccountId", "in": "query", "schema": UUID},

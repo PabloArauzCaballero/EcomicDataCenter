@@ -2,7 +2,11 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post } from 
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ACTOR_ROLES } from '../../common/auth/actor';
 import { Roles } from '../../common/auth/auth.decorators';
-import { ConflictError, NotFoundError } from '../../common/errors/application.error';
+import {
+  AccountNotEntitledError,
+  ConflictError,
+  NotFoundError,
+} from '../../common/errors/application.error';
 import { RequestId } from '../../common/http/request-id.decorator';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
 import type { AdminEnvelope } from './admin.envelope';
@@ -134,15 +138,22 @@ export class SiteSubscriptionsController {
     const issued = issueApiKey();
     const id = params.subscriberAccountId;
     // Only the prefix and the hash go to storage; the key itself is answered once.
-    const result = await this.keys.create(id, body.label, body.maxActiveKeys, {
+    // The limit is the plan's, read by the repository; a `maxActiveKeys` in the
+    // body is ignored.
+    const result = await this.keys.create(id, body.label, {
       prefix: issued.prefix,
       hash: issued.hash,
     });
     if (result.outcome === 'NO_ACCOUNT') throw new NotFoundError('Subscriber account', id);
+    if (result.outcome === 'NOT_ENTITLED') {
+      throw new AccountNotEntitledError(
+        'The account has no active plan, so it cannot create API keys',
+      );
+    }
     if (result.outcome === 'LIMIT_REACHED') {
       throw new ConflictError('The account already holds its maximum of active keys', {
         active: result.active,
-        maxActiveKeys: body.maxActiveKeys,
+        maxActiveKeys: result.maxActiveKeys,
       });
     }
     return answer(
@@ -175,9 +186,17 @@ export class SiteSubscriptionsController {
     @Body(new ZodValidationPipe(usageIncrementSchema)) body: UsageIncrement,
     @RequestId() requestId: string,
   ): Promise<AdminEnvelope<unknown>> {
-    const used = await this.keys.increment(body.subscriberAccountId, body.usageKind, body.amount);
-    if (used === null) throw new NotFoundError('Subscriber account', body.subscriberAccountId);
-    return answer(this.identity, { used }, requestId);
+    // Counts only for an account with a right now, like `verify`; otherwise the
+    // answer keeps its shape and carries the unchanged figure.
+    const result = await this.keys.recordUsage(
+      body.subscriberAccountId,
+      body.usageKind,
+      body.amount,
+    );
+    if (result.outcome === 'NO_ACCOUNT') {
+      throw new NotFoundError('Subscriber account', body.subscriberAccountId);
+    }
+    return answer(this.identity, { used: result.used }, requestId);
   }
 
   @Post('api-keys/verify')

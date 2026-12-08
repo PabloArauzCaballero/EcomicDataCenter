@@ -1,4 +1,8 @@
 import { TooManyRequestsError } from '../../../common/errors/application.error';
+import type { PinoLogger } from 'nestjs-pino';
+import type { Environment } from '../../../config/environment';
+import { PaymentClaimReadRepository } from '../payment-claim-read.repository';
+import { PaymentClaimRepository } from '../payment-claim.repository';
 import { CLAIM_LIMITS } from '../payment-claim-rules';
 import { failure, on } from './subscription-payment-fixtures';
 import {
@@ -123,6 +127,79 @@ describe('the core’s limits', () => {
     });
     await expect(repositoryOver(writer).create(input())).rejects.toMatchObject({
       statusCode: 409,
+    });
+  });
+
+  describe('the cap of the bucket without an account', () => {
+    const repositoryWith = (
+      writer: ReturnType<typeof filingWriter>['writer'],
+      limit: number,
+      logger: { warn: jest.Mock },
+    ) =>
+      new PaymentClaimRepository(
+        writer,
+        new PaymentClaimReadRepository(writer),
+        { CLAIM_OPEN_WITHOUT_ACCOUNT_LIMIT: limit } as Environment,
+        logger as unknown as PinoLogger,
+      );
+
+    it('is the configured number, not the shipped 100, and says so in the 429', async () => {
+      const logger = { warn: jest.fn() };
+      const full = filingWriter({ counts: counts({ open_without_account: 20 }) });
+      const error = await failure(
+        repositoryWith(full.writer, 20, logger).create(input(withoutAccount)),
+      );
+      expect(error).toMatchObject({
+        statusCode: 429,
+        details: { limit: 'NO_ACCOUNT_BUCKET_FULL', limits: { openWithoutAccount: 20 } },
+      });
+      // 20 is far below the shipped 100, and 100 open is fine when the cap is 400.
+      const roomy = filingWriter({ counts: counts({ open_without_account: 100 }) });
+      await repositoryWith(roomy.writer, 400, logger).create(input(withoutAccount));
+      expect(on(roomy.calls, 'INSERT INTO operations.subscriber_payment_claim')).toHaveLength(1);
+    });
+
+    it('warns the operator from 70 % of the cap with counts only, and when it is full', async () => {
+      const logger = { warn: jest.fn() };
+      const quiet = filingWriter({ counts: counts({ open_without_account: 68 }) });
+      await repositoryWith(quiet.writer, 100, logger).create(input(withoutAccount));
+      expect(logger.warn).not.toHaveBeenCalled();
+
+      const filling = filingWriter({ counts: counts({ open_without_account: 69 }) });
+      await repositoryWith(filling.writer, 100, logger).create(input(withoutAccount));
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect((logger.warn.mock.calls as unknown[][])[0]?.[0]).toEqual({
+        bucket: 'claims-without-account',
+        level: 'warning',
+        open: 69,
+        limit: 100,
+      });
+
+      const full = filingWriter({ counts: counts({ open_without_account: 100 }) });
+      await failure(repositoryWith(full.writer, 100, logger).create(input(withoutAccount)));
+      expect((logger.warn.mock.calls as unknown[][])[1]?.[0]).toMatchObject({
+        level: 'full',
+        open: 100,
+      });
+    });
+
+    it('does not warn for a claim with an account: that bucket is not the shared one', async () => {
+      const logger = { warn: jest.fn() };
+      const flooded = filingWriter({ counts: counts({ open_without_account: 99 }) });
+      await repositoryWith(flooded.writer, 100, logger).create(input(withAccount));
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it('keeps the shipped 100 when no environment is injected', async () => {
+      const full = filingWriter({
+        counts: counts({ open_without_account: CLAIM_LIMITS.openWithoutAccount }),
+      });
+      await expect(repositoryOver(full.writer).create(input(withoutAccount))).rejects.toMatchObject(
+        {
+          statusCode: 429,
+          details: { limits: { openWithoutAccount: 100 } },
+        },
+      );
     });
   });
 });

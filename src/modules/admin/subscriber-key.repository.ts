@@ -8,13 +8,22 @@ import {
   isEntitled,
   type AccountRow,
 } from './subscription-account-row';
+import { maxActiveKeysFor } from './subscription-plan-limits';
 import type { IssuedApiKey } from './subscription-secrets';
-import type { UsageKind } from './subscription.schemas';
+import type { AccountStatus, PlanCode, UsageKind } from './subscription.schemas';
 
 export type KeyCreation =
   | { readonly outcome: 'CREATED'; readonly apiKeyId: string }
   | { readonly outcome: 'NO_ACCOUNT' }
-  | { readonly outcome: 'LIMIT_REACHED'; readonly active: number };
+  /** The account has no right to the service right now (pending, suspended, lapsed). */
+  | { readonly outcome: 'NOT_ENTITLED' }
+  | { readonly outcome: 'LIMIT_REACHED'; readonly active: number; readonly maxActiveKeys: number };
+
+export type UsageRecording =
+  | { readonly outcome: 'RECORDED'; readonly used: number }
+  /** The account exists but has no right now: nothing was added; `used` is the current figure. */
+  | { readonly outcome: 'NOT_ENTITLED'; readonly used: number }
+  | { readonly outcome: 'NO_ACCOUNT' };
 
 export interface KeyVerification {
   readonly account: AccountRow;
@@ -43,22 +52,31 @@ export class SubscriberKeyRepository {
   constructor(@Inject(WRITER_DATABASE) private readonly writer: Sequelize) {}
 
   /**
-   * Stores a new key unless the account already holds `maxActiveKeys` active ones.
+   * Stores a new key for an entitled account that has room under its plan.
    *
-   * The account row is locked first, so two simultaneous requests cannot both
-   * see room for one more key and both insert it.
+   * The limit comes from the plan stored on the account, never from the caller.
+   * An account with no right now -- pending, suspended, cancelled or lapsed past
+   * its grace -- mints nothing: such keys would not work and would only fill the
+   * plan's quota. The account row is locked first, so two simultaneous requests
+   * cannot both see room for one more key and both insert it.
    */
   async create(
     subscriberAccountId: string,
     label: string,
-    maxActiveKeys: number,
     issued: Pick<IssuedApiKey, 'prefix' | 'hash'>,
+    now: Date = new Date(),
   ): Promise<KeyCreation> {
     return this.writer.transaction(async (transaction) => {
-      const locked = await this.writer.query<{ active: string }>(
+      const locked = await this.writer.query<{
+        active: string;
+        plan_code: PlanCode;
+        status: AccountStatus;
+        paid_until: Date | null;
+      }>(
         `SELECT (SELECT COUNT(*) FROM operations.subscriber_api_key k
                   WHERE k.subscriber_account_id = a.subscriber_account_id
-                    AND k.revoked_at IS NULL)::text AS active
+                    AND k.revoked_at IS NULL)::text AS active,
+                a.plan_code, a.status, a.paid_until
            FROM operations.subscriber_account a
           WHERE a.subscriber_account_id = CAST(:subscriberAccountId AS uuid)
           FOR UPDATE OF a`,
@@ -66,8 +84,14 @@ export class SubscriberKeyRepository {
       );
       const account = locked[0];
       if (!account) return { outcome: 'NO_ACCOUNT' } as const;
+      if (!isEntitled(effectiveStatus(account.status, account.paid_until, now))) {
+        return { outcome: 'NOT_ENTITLED' } as const;
+      }
       const active = Number(account.active);
-      if (active >= maxActiveKeys) return { outcome: 'LIMIT_REACHED', active } as const;
+      const maxActiveKeys = maxActiveKeysFor(account.plan_code);
+      if (active >= maxActiveKeys) {
+        return { outcome: 'LIMIT_REACHED', active, maxActiveKeys } as const;
+      }
       const rows = await this.writer.query<{ api_key_id: string }>(
         `INSERT INTO operations.subscriber_api_key (subscriber_account_id, key_prefix, key_hash, label)
          VALUES (CAST(:subscriberAccountId AS uuid), :prefix, :hash, :label)
@@ -95,8 +119,12 @@ export class SubscriberKeyRepository {
     return rows.length > 0;
   }
 
-  /** Adds to this month's counter. Returns null when the account does not exist. */
-  async increment(
+  /**
+   * Adds to this month's counter. Returns null when the account does not exist.
+   * Private on purpose: it does not look at entitlement, so every caller outside
+   * this class goes through `recordUsage` or `verify`, which do.
+   */
+  private async increment(
     subscriberAccountId: string,
     usageKind: UsageKind,
     amount: number,
@@ -109,6 +137,40 @@ export class SubscriberKeyRepository {
     });
     const row = rows[0];
     return row ? Number(row.used) : null;
+  }
+
+  /**
+   * Adds to this month's counter, but only for an account with a right now.
+   *
+   * `verify` already refuses to count for a lapsed account ("must not eat into a
+   * quota the customer will pay for later"); this is the same rule for the
+   * direct route, which used to add to any account. The current figure is
+   * returned either way, so the caller's answer keeps its shape.
+   */
+  async recordUsage(
+    subscriberAccountId: string,
+    usageKind: UsageKind,
+    amount: number,
+    now: Date = new Date(),
+  ): Promise<UsageRecording> {
+    return this.writer.transaction(async (transaction) => {
+      const accounts = await this.writer.query<AccountRow>(
+        `SELECT ${ACCOUNT_COLUMNS} FROM operations.subscriber_account
+          WHERE subscriber_account_id = CAST(:subscriberAccountId AS uuid)
+          FOR SHARE`,
+        { type: QueryTypes.SELECT, transaction, replacements: { subscriberAccountId } },
+      );
+      const account = accounts[0];
+      if (!account) return { outcome: 'NO_ACCOUNT' } as const;
+      if (!isEntitled(effectiveStatus(account.status, account.paid_until, now))) {
+        const used = await this.currentCount(subscriberAccountId, usageKind, transaction);
+        return { outcome: 'NOT_ENTITLED', used } as const;
+      }
+      const used = await this.increment(subscriberAccountId, usageKind, amount, transaction);
+      return used === null
+        ? ({ outcome: 'NO_ACCOUNT' } as const)
+        : ({ outcome: 'RECORDED', used } as const);
+    });
   }
 
   /**

@@ -5,6 +5,7 @@ import {
   claimAmountMatches,
   claimHasBucket,
   claimIsAnchored,
+  claimBucketLevel,
   claimLimitReason,
   claimListPrice,
   normalizeOrderCode,
@@ -117,6 +118,34 @@ describe('list price', () => {
     expect(claimAmountMatches(150.0, 'analista', 'MONTHLY')).toBe(true);
     expect(claimAmountMatches(149.99, 'analista', 'MONTHLY')).toBe(false);
     expect(claimAmountMatches(1500, 'analista', 'MONTHLY')).toBe(false);
+  });
+});
+
+describe('the bucket without an account', () => {
+  it('warns from 70 % of the cap, counting the claim being filed, and is full at the cap', () => {
+    expect(claimBucketLevel(0, 100)).toBe('ok');
+    expect(claimBucketLevel(68, 100)).toBe('ok');
+    expect(claimBucketLevel(69, 100)).toBe('warning');
+    expect(claimBucketLevel(99, 100)).toBe('warning');
+    expect(claimBucketLevel(100, 100)).toBe('full');
+    expect(claimBucketLevel(500, 100)).toBe('full');
+    expect(claimBucketLevel(13, 20)).toBe('warning');
+    expect(claimBucketLevel(12, 20)).toBe('ok');
+  });
+
+  it('takes its cap as a parameter, defaulting to the shipped 100', () => {
+    const counts = {
+      filedForOrderInDay: 0,
+      openForAccount: 0,
+      openForInquiry: 0,
+      openForOrigin: 0,
+      openWithoutAccount: 150,
+    };
+    expect(claimLimitReason(counts, false)).toBe('NO_ACCOUNT_BUCKET_FULL');
+    expect(claimLimitReason(counts, false, 200)).toBeNull();
+    expect(claimLimitReason({ ...counts, openWithoutAccount: 200 }, false, 200)).toBe(
+      'NO_ACCOUNT_BUCKET_FULL',
+    );
   });
 });
 
