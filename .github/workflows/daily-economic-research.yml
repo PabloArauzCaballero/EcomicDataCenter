@@ -58,8 +58,10 @@ jobs:
       # El nucleo ya no vive en Render: corre en un servidor casero que no esta
       # publicado en internet. El recolector escribe por su direccion privada, y
       # para eso el runner tiene que estar en la tailnet. Asi la API sigue sin
-      # escuchar fuera de ella, que importa mas aqui que en otros sitios: este
-      # despliegue corre con la autenticacion desactivada sobre los datos reales.
+      # escuchar fuera de ella. El nucleo corre con AUTH_MODE=jwks (el valor por
+      # defecto; `disabled` ya no arranca sin el permiso local explicito) y este
+      # trabajo entra con ECONOMIC_COLLECTOR_KEY, que el nucleo solo acepta en las
+      # cuatro rutas de ingesta si AGENT_INGESTION_KEY tiene ese mismo valor.
       - name: Join the tailnet
         uses: tailscale/github-action@v3
         with:

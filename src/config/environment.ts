@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { applyHttpAuthRules } from './http-auth-rules';
+import { refuseWeakIngestionKey } from './ingestion-key';
 
 const booleanFromString = z
   .enum(['true', 'false'])
@@ -18,7 +20,7 @@ const booleanFromString = z
 const optional = <Schema extends z.ZodTypeAny>(schema: Schema) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 
-const environmentSchema = z
+const environmentShape = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     APP_HOST: z.string().default('127.0.0.1'),
@@ -83,10 +85,18 @@ const environmentSchema = z
     // `agent_key` authenticates one hosted collector with a shared secret when
     // no identity provider exists. It grants the ingestion role alone; see ADR
     // 0016 for the boundary that makes a single long-lived credential tolerable.
-    AUTH_MODE: z.enum(['disabled', 'jwks', 'agent_key']).default('disabled'),
+    // The default is `jwks`, so a deployment that forgets the variable fails to
+    // boot instead of opening every route: `disabled` impersonates every role.
+    AUTH_MODE: z.enum(['disabled', 'jwks', 'agent_key']).default('jwks'),
+    /**
+     * The explicit opt-in that makes `AUTH_MODE=disabled` bootable: a workstation
+     * or CI runner only (NODE_ENV development/test, no hosting-platform variables,
+     * loopback APP_HOST; see `insecure-auth-gate.ts`), never a server.
+     */
+    ALLOW_INSECURE_AUTH_FOR_LOCAL: booleanFromString,
     // Long enough that guessing is not a threat model. Never logged: Pino
     // redacts `req.headers.authorization`, which is where it travels.
-    AGENT_INGESTION_KEY: optional(z.string().min(32)),
+    AGENT_INGESTION_KEY: optional(z.string().min(32).superRefine(refuseWeakIngestionKey)),
     AUTH_JWKS_URI: optional(z.string().url()),
     AUTH_ISSUER: optional(z.string().min(1)),
     AUTH_AUDIENCE: optional(z.string().min(1)),
@@ -199,11 +209,15 @@ const environmentSchema = z
       .default('ERROR'),
   })
   .superRefine((environment, context) => {
-    if (environment.NODE_ENV === 'production' && environment.AUTH_MODE === 'disabled') {
+    if (
+      environment.ALLOW_INSECURE_AUTH_FOR_LOCAL &&
+      environment.NODE_ENV !== 'development' &&
+      environment.NODE_ENV !== 'test'
+    ) {
       context.addIssue({
         code: 'custom',
-        path: ['AUTH_MODE'],
-        message: 'AUTH_MODE=disabled is forbidden in production',
+        path: ['ALLOW_INSECURE_AUTH_FOR_LOCAL'],
+        message: 'ALLOW_INSECURE_AUTH_FOR_LOCAL is only valid with NODE_ENV=development or test',
       });
     }
     if (environment.NODE_ENV === 'production' && environment.SWAGGER_ENABLED) {
@@ -234,20 +248,6 @@ const environmentSchema = z
         message: 'An external monitor needs the address it is supposed to check',
       });
     }
-    if (environment.AUTH_MODE === 'agent_key' && !environment.AGENT_INGESTION_KEY) {
-      context.addIssue({
-        code: 'custom',
-        path: ['AGENT_INGESTION_KEY'],
-        message: 'AUTH_MODE=agent_key requires a shared key of at least 32 characters',
-      });
-    }
-    if (environment.AUTH_MODE === 'jwks') {
-      for (const key of ['AUTH_JWKS_URI', 'AUTH_ISSUER', 'AUTH_AUDIENCE'] as const) {
-        if (!environment[key]) {
-          context.addIssue({ code: 'custom', path: [key], message: `${key} is required` });
-        }
-      }
-    }
     if (
       environment.NODE_ENV === 'production' &&
       environment.METRICS_ENABLED &&
@@ -266,25 +266,45 @@ const environmentSchema = z
         message: 'A separate migrator credential is required in production',
       });
     }
-  })
-  // Resolved once, here, so every consumer reads a single listening port and no
-  // caller has to remember which variable the current host happens to use.
-  .transform((environment) => ({
-    ...environment,
-    APP_PORT: environment.PORT ?? environment.APP_PORT,
-  }));
+  });
+
+export type RawEnvironment = z.infer<typeof environmentShape>;
+export type RuleContext = z.core.$RefinementCtx<RawEnvironment>;
+
+// Resolved once, here, so every consumer reads a single listening port.
+function resolvePort(environment: RawEnvironment) {
+  return { ...environment, APP_PORT: environment.PORT ?? environment.APP_PORT };
+}
+
+/** The HTTP server: the shared rules plus how its callers authenticate. */
+const environmentSchema = environmentShape.superRefine(applyHttpAuthRules).transform(resolvePort);
+
+/**
+ * A batch command (migrate, seeds, refresh-*, scripts): the same variables and
+ * safety rules without request authentication, so a missing AUTH_JWKS_URI cannot
+ * fail a `migrate` and with it the deployment of the API.
+ */
+const batchEnvironmentSchema = environmentShape.transform(resolvePort);
 
 export type Environment = z.infer<typeof environmentSchema>;
 
 let cachedEnvironment: Environment | undefined;
+let cachedBatchEnvironment: Environment | undefined;
 
-/** Validates process environment once and returns a typed immutable configuration. */
+/** Validates process environment once: the HTTP server's configuration, auth included. */
 export function getEnvironment(): Environment {
   cachedEnvironment ??= Object.freeze(environmentSchema.parse(process.env));
   return cachedEnvironment;
 }
 
+/** The same configuration for a batch command, without AUTH_JWKS_URI/ISSUER/AUDIENCE or the key. */
+export function getBatchEnvironment(): Environment {
+  cachedBatchEnvironment ??= Object.freeze(batchEnvironmentSchema.parse(process.env));
+  return cachedBatchEnvironment;
+}
+
 /** Clears the module cache so tests can validate independent environment scenarios. */
 export function resetEnvironmentForTests(): void {
   cachedEnvironment = undefined;
+  cachedBatchEnvironment = undefined;
 }

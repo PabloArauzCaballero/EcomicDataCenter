@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { getEnvironment } from '../../../config/environment';
+import { getBatchEnvironment } from '../../../config/environment';
 import { createWriterDatabase } from '../../database.factory';
 import { mockSeedSchema } from '../schemas/seed.schemas';
 import { reconcileMockMetadata } from './mock-seed.metadata';
@@ -9,7 +9,7 @@ import { readSeed } from './seed.utils';
 
 /** Loads deterministic synthetic data and refuses to run in production. */
 export async function runMockSeeds(): Promise<void> {
-  const environment = getEnvironment();
+  const environment = getBatchEnvironment();
   if (environment.NODE_ENV === 'production') {
     throw new Error('Mock seeds are forbidden in production');
   }

@@ -16,10 +16,46 @@
 # migraciones ya aplicadas, asi que un redespliegue no las repite.
 #
 # Este despliegue es de DESARROLLO (NODE_ENV=development). Bajo ese valor el
-# esquema no aplica las compuertas de produccion: AUTH_MODE=disabled es valido,
-# Swagger puede quedar expuesto y las metricas no exigen token de scrape.
-# Ojo: la base a la que apunta contiene el conjunto de datos real, asi que con
-# AUTH_MODE=disabled queda accesible sin credencial.
+# esquema no aplica las compuertas de produccion: Swagger puede quedar expuesto
+# y las metricas no exigen token de scrape.
+#
+# AUTENTICACION (cierra B1 de la auditoria del 2026-12-06): el valor por defecto
+# es AUTH_MODE=jwks y el esquema EXIGE tres variables, que van en la UI de
+# Coolify (no se declaran aqui, ver nota mas abajo):
+#   AUTH_JWKS_URI   direccion del conjunto de llaves publicas del emisor
+#   AUTH_ISSUER     emisor (`iss`) esperado en el token
+#   AUTH_AUDIENCE   audiencia (`aud`) esperada en el token
+# Sin ellas la API NO arranca: es a proposito. El modo `disabled` ya no es
+# valido en ningun servidor, porque da todos los roles a quien alcance el puerto
+# (incluidos los que registran pagos y leen clientes) y la base a la que apunta
+# contiene el conjunto de datos real.
+#
+# Los valores que el tablero firma (CON-07), tal cual:
+#   AUTH_ISSUER=observatorio-dashboard
+#   AUTH_AUDIENCE=observatorio-economico-core
+#   AUTH_JWKS_URI=<origen del tablero>/api/admin/jwks   (https; el tablero necesita
+#                 ADMIN_JWT_PRIVATE_KEY o ese JWKS responde 503)
+# El migrador y la siembra NO las necesitan: son comandos por lotes y ya no
+# validan la autenticacion HTTP (getBatchEnvironment).
+#
+# CORRECCION (2026-12-06): antes este bloque decia que ALLOW_INSECURE_AUTH_FOR_LOCAL
+# "no se reenvia". Era falso: Coolify inyecta a los contenedores las variables de
+# su UI aunque este archivo no las declare, y con NODE_ENV=development (el valor
+# de este despliegue) el esquema habria aceptado `AUTH_MODE=disabled` si alguien
+# las ponia. Por eso ahora hay tres defensas, ninguna basada en un comentario:
+#   1. ALLOW_INSECURE_AUTH_FOR_LOCAL va fijada en 'false' como literal en los tres
+#      servicios (un valor literal de `environment:` gana sobre lo que inyecte la UI;
+#      verificar con `docker inspect <contenedor>` tras desplegar, no se ha hecho).
+#   2. APP_HOST es 0.0.0.0 aqui y el esquema solo honra el permiso con un
+#      APP_HOST de loopback.
+#   3. El esquema lo rechaza si ve variables de plataforma (COOLIFY_*, SERVICE_FQDN_*).
+#
+# COLECTOR DIARIO: el colector diario sigue entrando con `Authorization: Bearer
+# <ECONOMIC_COLLECTOR_KEY>`. Con AUTH_MODE=jwks esa clave (AGENT_INGESTION_KEY,
+# opcional, 32+ caracteres, en la UI) se acepta SOLO en las cuatro rutas de
+# ingesta que llama el colector (ADR 0016, addendum). Sin definirla, el colector
+# recibe 401. AUTH_MODE=agent_key (un solo colector, sin tablero) sigue siendo
+# valido: concede el rol de ingesta y las rutas de cuentas/pagos le dan 403.
 
 services:
   migrate:
@@ -40,9 +76,10 @@ services:
       DATABASE_SSL: 'false'
       DATABASE_CONNECT_TIMEOUT_MS: ${DATABASE_CONNECT_TIMEOUT_MS:-5000}
       DATABASE_STATEMENT_TIMEOUT_MS: ${DATABASE_STATEMENT_TIMEOUT_MS:-15000}
-      # El migrador no atiende HTTP, pero valida el mismo esquema al arrancar.
-      # `disabled` solo es admisible porque este entorno no es produccion.
-      AUTH_MODE: ${AUTH_MODE:-disabled}
+      # El migrador no atiende HTTP: usa getBatchEnvironment() y no exige
+      # AUTH_JWKS_URI/AUTH_ISSUER/AUTH_AUDIENCE. Ver el bloque de autenticacion.
+      AUTH_MODE: ${AUTH_MODE:-jwks}
+      ALLOW_INSECURE_AUTH_FOR_LOCAL: 'false'
       # Los secretos de autenticación no se declaran aquí a propósito. Escribirlos
       # como `${VAR:-}` no los deja sin definir: los inyecta como cadena vacía, y
       # el esquema rechaza "" por longitud mínima aunque el campo sea opcional.
@@ -92,7 +129,8 @@ services:
       # A targeted automotive deployment can load only its catalogue. Restore
       # all after the one-off run so later daily deployments keep their scope.
       SEED_ONLY: ${SEED_ONLY:-all}
-      AUTH_MODE: ${AUTH_MODE:-disabled}
+      AUTH_MODE: ${AUTH_MODE:-jwks}
+      ALLOW_INSECURE_AUTH_FOR_LOCAL: 'false'
       SWAGGER_ENABLED: 'false'
       METRICS_ENABLED: 'false'
     init: true
@@ -155,7 +193,8 @@ services:
       DATABASE_POOL_IDLE_MS: ${DATABASE_POOL_IDLE_MS:-10000}
       DATABASE_STATEMENT_TIMEOUT_MS: ${DATABASE_STATEMENT_TIMEOUT_MS:-15000}
 
-      AUTH_MODE: ${AUTH_MODE:-disabled}
+      AUTH_MODE: ${AUTH_MODE:-jwks}
+      ALLOW_INSECURE_AUTH_FOR_LOCAL: 'false'
       # Los secretos de autenticación no se declaran aquí a propósito. Escribirlos
       # como `${VAR:-}` no los deja sin definir: los inyecta como cadena vacía, y
       # el esquema rechaza "" por longitud mínima aunque el campo sea opcional.
@@ -178,9 +217,9 @@ services:
       OTEL_DEPLOYMENT_ENVIRONMENT: ${OTEL_DEPLOYMENT_ENVIRONMENT:-production}
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-http://localhost:4318/v1/traces}
     expose: ['3000']
-    # Publicado unicamente sobre la interfaz de Tailscale. Con AUTH_MODE=disabled
-    # y el conjunto de datos real detras, abrirlo en 0.0.0.0 lo dejaria accesible
-    # a cualquiera que alcance el host. El 3000 del servidor ya esta tomado por
+    # Publicado unicamente sobre la interfaz de Tailscale. La autenticacion ya no
+    # puede estar desactivada (ver arriba), pero con el conjunto de datos real
+    # detras sigue sin haber razon para abrirlo en 0.0.0.0. El 3000 del servidor ya esta tomado por
     # otro proceso, de ahi el 3002.
     ports:
       - '${API_PUBLISH_ADDRESS:-100.101.207.88}:${API_PUBLISH_PORT:-3002}:3000'

@@ -64,10 +64,18 @@ const environment = [
   `BACKUP_PASSWORD=${backupPassword}`,
   'POSTGRES_HOST_PORT=5432',
   '',
+  '# Local workstation only: every role is impersonated. The environment schema',
+  '# refuses this mode unless the explicit opt-in below is present.',
   'AUTH_MODE=disabled',
-  'AUTH_JWKS_URI=https://identity.example.test/.well-known/jwks.json',
-  'AUTH_ISSUER=https://identity.example.test/',
-  'AUTH_AUDIENCE=observatorio-economico-api',
+  'ALLOW_INSECURE_AUTH_FOR_LOCAL=true',
+  // The Docker stack listens on 0.0.0.0 inside its container; the schema only
+  // honours the opt-in there with this second, explicit acknowledgement.
+  ...(useHostRuntime ? [] : ['ALLOW_INSECURE_AUTH_NON_LOOPBACK=true']),
+  // Values the tablero (observatorio-dashboard) signs with, for switching to
+  // AUTH_MODE=jwks against a local tablero without a 401 on issuer or audience.
+  'AUTH_JWKS_URI=http://127.0.0.1:3001/api/admin/jwks',
+  'AUTH_ISSUER=observatorio-dashboard',
+  'AUTH_AUDIENCE=observatorio-economico-core',
   'AUTH_ROLE_CLAIM=roles',
   'AUTH_ORGANIZATION_CLAIM=organization_id',
   '',

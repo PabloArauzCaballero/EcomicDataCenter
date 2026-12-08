@@ -3,6 +3,7 @@
 Procedimientos operativos para despliegue, migraciones y rollback, backup/restore e incidentes. Deben adaptarse al proveedor final y ensayarse en staging antes de habilitar producción.
 
 - [subscriber-account-contract.md](subscriber-account-contract.md) — contrato de cuentas con el tablero: invitar miembro (202 con señuelo, límites, 422/429), `purpose` RESET/ACTIVATE, mes de La Paz y parámetros de scrypt.
+- [core-auth-and-site-contract.md](core-auth-and-site-contract.md) — valores exactos de `AUTH_*` frente al tablero, cuándo vale el permiso local, comandos por lotes y clave del colector con `jwks`.
 - [render-hosted-collector.md](render-hosted-collector.md) — backend en Render para el colector de ChatGPT autenticado con clave compartida (ADR-0016).
 - [national-places-load.md](national-places-load.md) — construccion y carga del registro nacional de lugares (`NATIONAL_POI`, migracion 0073).
 - [bolivia-health-poi-load.md](bolivia-health-poi-load.md) — sector salud del registro de lugares: farmacias, hospitales, postas y demas, leidos y clasificados de OpenStreetMap.

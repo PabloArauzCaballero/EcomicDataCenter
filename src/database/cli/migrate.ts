@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { getEnvironment } from '../../config/environment';
+import { getBatchEnvironment } from '../../config/environment';
 import {
   createMigrationRunner,
   reconcileLegacyMigrationHistory,
@@ -7,7 +7,7 @@ import {
 } from '../migration.runner';
 
 async function main(): Promise<void> {
-  const { database, migrator } = await createMigrationRunner(getEnvironment());
+  const { database, migrator } = await createMigrationRunner(getBatchEnvironment());
   try {
     await withMigrationLock(database, async () => {
       await reconcileLegacyMigrationHistory(database, migrator);

@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { getEnvironment } from '../../config/environment';
+import { getBatchEnvironment } from '../../config/environment';
 import { createWriterDatabase } from '../database.factory';
 import { refreshSnapshots, withPinnedSession } from '../snapshot-refresh';
 
@@ -15,7 +15,7 @@ import { refreshSnapshots, withPinnedSession } from '../snapshot-refresh';
  * shared with the boot path so the two cannot drift apart.
  */
 async function main(): Promise<void> {
-  const database = createWriterDatabase(getEnvironment());
+  const database = createWriterDatabase(getBatchEnvironment());
   try {
     await database.authenticate();
     process.stdout.write('reconstruyendo las copias guardadas\n');

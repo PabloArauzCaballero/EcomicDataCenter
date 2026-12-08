@@ -110,3 +110,29 @@ producción se mantiene sin cambios.
 - `src/database/seeds/tests/boot-catalogs.spec.ts`: el catálogo declara los identificadores estables
   que el runtime resuelve.
 - `yarn quality:security` mantiene el contrato default-deny de las 47 rutas de OpenAPI.
+
+## Addendum 2026-12-06: la clave del colector junto a `jwks`
+
+El modo por defecto pasó a ser `jwks` y el despliegue de desarrollo lo usará para el tablero. El
+colector diario (`scripts/daily-economic-collector.ts`) sigue enviando
+`Authorization: Bearer ECONOMIC_COLLECTOR_KEY`, que en `jwks` no es un JWT: sin cambio recibiría `401`
+y la ingesta diaria se cortaría. Opciones consideradas:
+
+1. Dos núcleos (uno `agent_key` para el colector y otro `jwks` para el tablero): descartada, duplica
+   la base y el despliegue.
+2. Hacer que el colector pida un JWT al tablero: descartada, el colector corre en GitHub Actions sin
+   acceso a la clave privada del tablero, y distribuirla ampliaría el daño de una filtración.
+3. **Elegida:** en `AUTH_MODE=jwks`, si `AGENT_INGESTION_KEY` está definida, el guard la acepta
+   **solo** en las rutas marcadas con `@AcceptsCollectorKey()` y concede la misma identidad mínima
+   (`INGESTION_AGENT`, ver arriba). Las rutas marcadas son exactamente las cuatro que llama el
+   colector: `POST /provenance/artifacts`, `POST /intelligence/agent-runs`,
+   `POST /intelligence/agent-runs/:id/submissions` y `POST /intelligence/agent-runs/:id/completion`.
+   La comparación es en tiempo constante (`matchesBearerToken`); un portador que no sea la clave cae
+   al control normal de JWT, de modo que el cambio no debilita ninguno de los dos caminos. Las rutas
+   de cuentas, pagos, revisión y gobierno nunca aceptan la clave: `AcceptsCollectorKey` no existe
+   allí y `collector-key-routes.spec.ts` falla si aparece en otro controlador.
+
+Efecto en el riesgo: la clave ya era una credencial de larga vida con rol de ingesta; no gana
+alcance. Lo que cambia es que ahora puede existir al lado de `jwks`, por lo que **no debe quedar
+ningún valor de ejemplo** en `AGENT_INGESTION_KEY` (`.env.example` ya no la declara).
+
