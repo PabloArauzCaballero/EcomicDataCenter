@@ -41,6 +41,21 @@ async function earliestMacroPeriod(): Promise<string> {
 }
 
 /**
+ * The two historical catalogues this suite is about, and nothing else.
+ *
+ * When it was written `runBootSeeds()` loaded exactly these two. The same call now loads every
+ * catalogue the product has, which takes many times the timeout of a test: each case was cut off
+ * while its load went on running, under the truncate of the next one.
+ */
+async function loadHistoricalCatalogues(): Promise<void> {
+  await runBootSeeds('exchange-rate-history');
+  await runBootSeeds('macro-annual-history');
+}
+
+/** A real load takes tens of seconds on a shared runner, above the 30 s of an ordinary case. */
+const LOAD_TIMEOUT_MS = 180_000;
+
+/**
  * Exercises what only a real database can answer.
  *
  * A view compiles as text and can still fail on execution — `round()` over a
@@ -51,16 +66,15 @@ async function earliestMacroPeriod(): Promise<string> {
 describeIntegration('economic indicator read models', () => {
   let database: Sequelize;
 
-  beforeAll(() => {
+  // Loaded once: every case reads the same rows, and the one that writes checks that nothing moves.
+  beforeAll(async () => {
     database = createIntegrationDatabase();
-  });
+    await truncateAll(database);
+    await loadHistoricalCatalogues();
+  }, LOAD_TIMEOUT_MS);
 
   afterAll(async () => {
     await database.close();
-  });
-
-  beforeEach(async () => {
-    await truncateAll(database);
   });
 
   const count = async (table: string): Promise<number> => {
@@ -73,7 +87,6 @@ describeIntegration('economic indicator read models', () => {
   // The property under test is that the second run is a no-op, not the absolute
   // row counts: those depend on what else the harness left behind.
   it('loads the historical series and writes nothing on a second run', async () => {
-    await runBootSeeds();
     const afterFirst = {
       observations: await count('intelligence.raw_observation'),
       claims: await count('intelligence.fact_claim'),
@@ -92,7 +105,7 @@ describeIntegration('economic indicator read models', () => {
     );
     expect(duplicated).toBe(0);
 
-    await runBootSeeds();
+    await loadHistoricalCatalogues();
 
     expect({
       observations: await count('intelligence.raw_observation'),
@@ -100,11 +113,9 @@ describeIntegration('economic indicator read models', () => {
       runs: await count('intelligence.agent_run'),
       artifacts: await count('provenance.source_artifact'),
     }).toEqual(afterFirst);
-  });
+  }, LOAD_TIMEOUT_MS);
 
   it('exposes the loaded series through the read models', async () => {
-    await runBootSeeds();
-
     const [row] = await database.query<{
       readings: string;
       first_day: string;
@@ -124,8 +135,6 @@ describeIntegration('economic indicator read models', () => {
   });
 
   it('keeps the annual macro series out of the daily models', async () => {
-    await runBootSeeds();
-
     const [daily] = await database.query<{ total: string }>(
       `SELECT count(*) AS total FROM read_models.economic_indicator_daily
        WHERE indicator_code NOT LIKE 'FX_%'`,
@@ -144,8 +153,6 @@ describeIntegration('economic indicator read models', () => {
   });
 
   it('keeps a daily average and a point-in-time reading apart', async () => {
-    await runBootSeeds();
-
     const rows = await database.query<{ aggregation: string }>(
       `SELECT DISTINCT aggregation
        FROM read_models.economic_indicator_daily
@@ -159,8 +166,6 @@ describeIntegration('economic indicator read models', () => {
   });
 
   it('executes the gap view, which a syntax check alone cannot prove', async () => {
-    await runBootSeeds();
-
     await expect(
       database.query(`SELECT * FROM read_models.exchange_rate_gap LIMIT 1`, {
         type: QueryTypes.SELECT,
