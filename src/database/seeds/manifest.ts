@@ -165,9 +165,12 @@ export const SEED_PACKAGES: readonly SeedPackageDeclaration[] = [
     ],
     '1.1.0',
   ),
-  historical('business-rankings', 'Principales empresas: Impuestos y Las 500', [
-    'boot/tax-top-payers.json',
-  ]),
+  historical(
+    'business-rankings',
+    'Principales empresas: Impuestos y Las 500',
+    ['boot/tax-top-payers.json'],
+    '1.1.0',
+  ),
   historical('business-wealth', 'Empresarios: fortunas publicadas y participaciones', [
     'boot/wealth-benchmarks.json',
     'boot/company-ownership.json',
