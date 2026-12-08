@@ -1,12 +1,5 @@
 import { writeChunk } from '../runners/boot-seed.annual-register.batch';
 import type { QueuedPoint, RegisterContext } from '../runners/boot-seed.annual-register.batch';
-import {
-  ClaimEvidenceModel,
-  FactClaimModel,
-  RawObservationModel,
-  SourceArtifactModel,
-} from '../../models';
-
 jest.mock('../../models', () => ({
   RawObservationModel: { findAll: jest.fn(), bulkCreate: jest.fn() },
   FactClaimModel: { bulkCreate: jest.fn() },
@@ -30,14 +23,22 @@ jest.mock('../../models', () => ({
  * already wrong.
  */
 
-const asMock = <T>(value: T): jest.Mock => value as unknown as jest.Mock;
+/** A batched write: the writer hands each of these a single array of rows. */
+type BulkWrite = jest.Mock<Promise<unknown[]>, [unknown[]]>;
 
-const observations = asMock(RawObservationModel.bulkCreate);
-const observationQuery = asMock(RawObservationModel.findAll);
-const claims = asMock(FactClaimModel.bulkCreate);
-const evidence = asMock(ClaimEvidenceModel.bulkCreate);
-const artifactQuery = asMock(SourceArtifactModel.findOne);
-const artifactCreate = asMock(SourceArtifactModel.create);
+const models = jest.requireMock<{
+  RawObservationModel: { findAll: jest.Mock; bulkCreate: BulkWrite };
+  FactClaimModel: { bulkCreate: BulkWrite };
+  ClaimEvidenceModel: { bulkCreate: BulkWrite };
+  SourceArtifactModel: { findOne: jest.Mock; create: jest.Mock };
+}>('../../models');
+
+const observations = models.RawObservationModel.bulkCreate;
+const observationQuery = models.RawObservationModel.findAll;
+const claims = models.FactClaimModel.bulkCreate;
+const evidence = models.ClaimEvidenceModel.bulkCreate;
+const artifactQuery = models.SourceArtifactModel.findOne;
+const artifactCreate = models.SourceArtifactModel.create;
 
 const reading = (period: string, value: string, excerpt?: string): QueuedPoint =>
   ({
