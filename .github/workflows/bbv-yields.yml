@@ -1,0 +1,84 @@
+name: bbv-yields
+
+# Las tasas de rendimiento con que la Bolsa Boliviana de Valores cierra cada rueda.
+#
+# La bolsa sirve solo la ultima rueda y ningun archivo: un dia sin correr es un
+# dia que la serie pierde para siempre. Hasta ahora nadie lo corria y la semilla
+# se quedo en la rueda del 26 de agosto de 2026.
+#
+# Va en un workflow aparte y no como un lote de daily-source-batches porque el
+# cron de GitHub solo lee la rama por defecto (`main`), que esta muy atras de
+# `dev`: este archivo se puede llevar a `main` solo. Lo que ejecuta es siempre el
+# codigo de `dev`.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # America/La_Paz es UTC-4 todo el año: 19:40 de lunes a viernes, y 08:40 del
+    # dia siguiente como segunda oportunidad (la pagina sigue mostrando la rueda
+    # anterior hasta que cierra la nueva).
+    - cron: '40 23 * * 1-5'
+    - cron: '40 12 * * 2-6'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bbv-yields
+  cancel-in-progress: false
+
+jobs:
+  recoger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # La semilla se fusiona con la que haya: tiene que ser la de `dev`.
+          ref: dev
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.16.0
+          cache: yarn
+      - run: corepack enable
+      - run: yarn install --frozen-lockfile --non-interactive
+      - name: Collect the closing yield curve
+        run: yarn bbv:yields
+      - name: Check the seed still honours its contract
+        run: yarn jest src/database/seeds/tests/bbv-yields.spec.ts --runInBand
+      - name: Commit the session and ask for the deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'observatorio-recolector'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src/database/seeds/boot/bbv-yields.json
+          if git diff --cached --quiet; then
+            echo 'la rueda ya estaba: no hay nada que publicar'
+            exit 0
+          fi
+          git commit -m 'Publicar las tasas de la bolsa' \
+                     -m "Recogidas por la ejecucion ${{ github.run_id }} de bbv-yields."
+          for intento in 1 2 3; do
+            if git push origin HEAD:dev; then
+              # Un push con GITHUB_TOKEN no dispara otros workflows. Este
+              # despliegue es ademas el que lleva la semilla a `test`.
+              gh workflow run deploy.yml --ref dev
+              exit 0
+            fi
+            echo "push rechazado (intento $intento): reintegrando sobre dev"
+            git pull --rebase origin dev
+          done
+          echo 'no se pudo publicar tras tres intentos' >&2
+          exit 1
+      - name: Report the failure where someone will see it
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/ops/avisar-ingesta-caida.sh "bbv-yields (tasas de la bolsa)"
