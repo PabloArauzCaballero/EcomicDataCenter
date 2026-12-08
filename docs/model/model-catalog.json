@@ -1,8 +1,8 @@
 {
   "model": "Observatorio Económico y de Mercados de Bolivia",
   "version": "1.0-final-logical",
-  "entity_count": 75,
-  "field_count": 734,
+  "entity_count": 76,
+  "field_count": 754,
   "packages": {
     "provenance": 4,
     "semantic": 11,
@@ -11,7 +11,7 @@
     "quality_lineage": 7,
     "intelligence": 14,
     "audit": 1,
-    "operations": 20
+    "operations": 21
   },
   "entities": [
     {
@@ -8466,6 +8466,234 @@
           "package": "operations",
           "table": "subscriber_payment",
           "field": "previous_status",
+          "type": "text",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": true,
+          "tags": "nullable"
+        }
+      ],
+      "unique_constraints": []
+    },
+    {
+      "package": "operations",
+      "table": "subscriber_payment_claim",
+      "alias": "subscriber_payment_claim",
+      "fields": [
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "subscriber_payment_claim_id",
+          "type": "uuid",
+          "primary_key": true,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": false,
+          "tags": "PK"
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "order_code",
+          "type": "text",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": false,
+          "tags": ""
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "subscriber_account_id",
+          "type": "uuid",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": true,
+          "tags": "nullable"
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "service_inquiry_id",
+          "type": "uuid",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": true,
+          "tags": "nullable"
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "plan_code",
+          "type": "text",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": false,
+          "tags": ""
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "billing_period",
+          "type": "text",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": false,
+          "tags": ""
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "list_price_bob",
+          "type": "numeric(12,2)",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": false,
+          "tags": ""
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "operation_number",
+          "type": "text",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": false,
+          "tags": ""
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "operation_key",
+          "type": "text",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": false,
+          "tags": ""
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "paid_at",
+          "type": "timestamptz",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": true,
+          "tags": "nullable"
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "origin_key",
+          "type": "text",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": true,
+          "tags": "nullable"
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "status",
+          "type": "text",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": false,
+          "tags": ""
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "rejection_reason",
+          "type": "text",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": true,
+          "tags": "nullable"
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "claimed_at",
+          "type": "timestamptz",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": false,
+          "tags": ""
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "resolved_at",
+          "type": "timestamptz",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": true,
+          "tags": "nullable"
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "resolved_by",
+          "type": "text",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": true,
+          "tags": "nullable"
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "subscriber_payment_id",
+          "type": "uuid",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": true,
+          "tags": "nullable"
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "duplicate_of_payment_id",
+          "type": "uuid",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": true,
+          "tags": "nullable"
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "duplicate_of_claim_id",
+          "type": "uuid",
+          "primary_key": false,
+          "foreign_key": false,
+          "unique": false,
+          "nullable": true,
+          "tags": "nullable"
+        },
+        {
+          "package": "operations",
+          "table": "subscriber_payment_claim",
+          "field": "operator_note",
           "type": "text",
           "primary_key": false,
           "foreign_key": false,

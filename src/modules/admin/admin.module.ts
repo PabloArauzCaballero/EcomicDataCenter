@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AdminAnalyticsController } from './admin-analytics.controller';
 import { AdminIngestionController } from './admin-ingestion.controller';
 import { AdminInquiriesController } from './admin-inquiries.controller';
+import { AdminPaymentClaimsController } from './admin-payment-claims.controller';
 import { AdminOverviewService } from './admin-overview.service';
 import { AdminQualityController } from './admin-quality.controller';
 import { AdminSeedsController } from './admin-seeds.controller';
@@ -30,6 +31,10 @@ import { SeedLedgerRepository } from './seed-ledger.repository';
 import { SeedRunRepository } from './seed-run.repository';
 import { SeedPublicationService } from './seed-publication.service';
 import { SiteAvailabilityService } from './site-availability.service';
+import { PaymentClaimReadRepository } from './payment-claim-read.repository';
+import { PaymentClaimResolutionService } from './payment-claim-resolution.service';
+import { PaymentClaimRepository } from './payment-claim.repository';
+import { SitePaymentClaimsController } from './site-payment-claims.controller';
 import { SiteSubscriberCredentialsController } from './site-subscriber-credentials.controller';
 import { SiteSubscriberMembersController } from './site-subscriber-members.controller';
 import { SiteSubscriberNoticesController } from './site-subscriber-notices.controller';
@@ -63,6 +68,8 @@ import { SubscriberSignInService } from './subscriber-sign-in.service';
     AdminInquiriesController,
     AdminSubscriptionsController,
     SiteSubscriptionsController,
+    SitePaymentClaimsController,
+    AdminPaymentClaimsController,
     SiteSubscriberCredentialsController,
     SiteSubscriberMembersController,
     SiteSubscriberNoticesController,
@@ -84,6 +91,9 @@ import { SubscriberSignInService } from './subscriber-sign-in.service';
     AnalyticsIntakeRepository,
     InquiryViewRepository,
     InquiryWriteRepository,
+    PaymentClaimReadRepository,
+    PaymentClaimRepository,
+    PaymentClaimResolutionService,
     SubscriberAccountRepository,
     SubscriberAdminRepository,
     SubscriberKeyRepository,
