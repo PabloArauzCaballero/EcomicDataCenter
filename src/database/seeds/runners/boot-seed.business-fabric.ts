@@ -1,5 +1,7 @@
 import type { Transaction } from 'sequelize';
+import { RawObservationModel } from '../../models';
 import { loadRegisters, type Register } from './boot-seed.annual-register';
+import { supersedeMisreadRankings } from './boot-seed.business-corrections';
 
 /**
  * El tejido empresarial: el registro de comercio, el padrón y el ránking de
@@ -42,6 +44,8 @@ export async function reconcileBusinessRegistry(sourceId: string, transaction: T
 /** Las cien que más impuestos pagan y «Las 500», año a año. */
 export async function reconcileBusinessRankings(sourceId: string, transaction: Transaction): Promise<void> {
   await loadRegisters(BUSINESS_RANKINGS, sourceId, transaction);
+  if (!RawObservationModel.sequelize) throw new Error('las cien necesitan una base');
+  await supersedeMisreadRankings(RawObservationModel.sequelize, transaction);
 }
 
 /** Fortunas publicadas, el impuesto a las grandes fortunas, múltiplos de mercado y participaciones. */

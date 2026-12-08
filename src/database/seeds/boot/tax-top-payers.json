@@ -61,6 +61,14 @@
           "retrievedAt": "2026-10-02T02:50:41Z"
         },
         {
+          "period": "2018",
+          "value": "1",
+          "excerpt": "{\"memoria\":\"Memoria Anual 2018\",\"cuadro\":\"Las 100 empresas que más impuestos pagaron (millones de Bs)\",\"pagina\":\"46\",\"puesto\":\"1\",\"contribuyente\":\"YACIMIENTOS PETROLÍFEROS FISCALES BOLIVIANOS\",\"departamento\":\"La Paz\",\"total_2018\":\"7.977,8\",\"part_2018\":\"18,9%\",\"total_2017\":\"6.843,5\",\"part_2017\":\"17,2%\"}",
+          "sourceUrl": "https://www.impuestos.gob.bo/wp-content/uploads/2025/02/memoria-2018.pdf",
+          "upstreamSha256": "60f9fc1975fd571215d3719f982a01bf4ab8646f6b048c3dc604745972b5d97a",
+          "retrievedAt": "2026-10-02T02:50:42Z"
+        },
+        {
           "period": "2019",
           "value": "1",
           "excerpt": "{\"memoria\":\"Memoria Anual 2019\",\"cuadro\":\"Las 100 empresas que más impuestos pagaron (millones de Bs)\",\"pagina\":\"30\",\"puesto\":\"1\",\"contribuyente\":\"YACIMIENTOS PETROLÍFEROS FISCALES BOLIVIANOS\",\"departamento\":\"La Paz\",\"total_2019\":\"7,150.4\",\"part_2019\":\"17.4%\",\"total_2018\":\"7,977.9\",\"part_2018\":\"18.9%\"}",
@@ -187,6 +195,14 @@
           "retrievedAt": "2026-10-02T02:50:41Z"
         },
         {
+          "period": "2018",
+          "value": "7977.8",
+          "excerpt": "{\"memoria\":\"Memoria Anual 2018\",\"cuadro\":\"Las 100 empresas que más impuestos pagaron (millones de Bs)\",\"pagina\":\"46\",\"puesto\":\"1\",\"contribuyente\":\"YACIMIENTOS PETROLÍFEROS FISCALES BOLIVIANOS\",\"departamento\":\"La Paz\",\"total_2018\":\"7.977,8\",\"part_2018\":\"18,9%\",\"total_2017\":\"6.843,5\",\"part_2017\":\"17,2%\"}",
+          "sourceUrl": "https://www.impuestos.gob.bo/wp-content/uploads/2025/02/memoria-2018.pdf",
+          "upstreamSha256": "60f9fc1975fd571215d3719f982a01bf4ab8646f6b048c3dc604745972b5d97a",
+          "retrievedAt": "2026-10-02T02:50:42Z"
+        },
+        {
           "period": "2019",
           "value": "7150.4",
           "excerpt": "{\"memoria\":\"Memoria Anual 2019\",\"cuadro\":\"Las 100 empresas que más impuestos pagaron (millones de Bs)\",\"pagina\":\"30\",\"puesto\":\"1\",\"contribuyente\":\"YACIMIENTOS PETROLÍFEROS FISCALES BOLIVIANOS\",\"departamento\":\"La Paz\",\"total_2019\":\"7,150.4\",\"part_2019\":\"17.4%\",\"total_2018\":\"7,977.9\",\"part_2018\":\"18.9%\"}",
@@ -311,6 +327,14 @@
           "sourceUrl": "https://www.impuestos.gob.bo/wp-content/uploads/2025/02/memoria-2017-OPT-final.pdf",
           "upstreamSha256": "2da06f0c396f2ad8aed5091ee271dd44f3901746a77bf09593bc72c9b5915ac3",
           "retrievedAt": "2026-10-02T02:50:41Z"
+        },
+        {
+          "period": "2018",
+          "value": "18.9",
+          "excerpt": "{\"memoria\":\"Memoria Anual 2018\",\"cuadro\":\"Las 100 empresas que más impuestos pagaron (millones de Bs)\",\"pagina\":\"46\",\"puesto\":\"1\",\"contribuyente\":\"YACIMIENTOS PETROLÍFEROS FISCALES BOLIVIANOS\",\"departamento\":\"La Paz\",\"total_2018\":\"7.977,8\",\"part_2018\":\"18,9%\",\"total_2017\":\"6.843,5\",\"part_2017\":\"17,2%\"}",
+          "sourceUrl": "https://www.impuestos.gob.bo/wp-content/uploads/2025/02/memoria-2018.pdf",
+          "upstreamSha256": "60f9fc1975fd571215d3719f982a01bf4ab8646f6b048c3dc604745972b5d97a",
+          "retrievedAt": "2026-10-02T02:50:42Z"
         },
         {
           "period": "2019",
@@ -38245,72 +38269,6 @@
           "sourceUrl": "https://www.impuestos.gob.bo/wp-content/uploads/2025/02/memoria-2017-OPT-final.pdf",
           "upstreamSha256": "2da06f0c396f2ad8aed5091ee271dd44f3901746a77bf09593bc72c9b5915ac3",
           "retrievedAt": "2026-10-02T02:50:41Z"
-        }
-      ]
-    },
-    {
-      "indicatorCode": "TAXTOP_RANK_BOLIVIANOS",
-      "name": "Bolivianos: puesto entre los cien que más impuestos pagaron {departamento=La Paz}",
-      "group": "BOLIVIANOS",
-      "groupLabel": "Bolivianos",
-      "measure": "Puesto entre los cien que más impuestos pagaron",
-      "level": "COMPANY",
-      "unit": "RANK",
-      "basis": "Puesto por impuesto pagado al SIN en la gestión (IVA, IT, IUE, ICE, IEHD, IDH y otros; sin ITF), no por ventas ni utilidades. 2025 cubre enero a octubre.",
-      "publisher": "Servicio de Impuestos Nacionales (SIN)",
-      "frequency": "ANNUAL",
-      "points": [
-        {
-          "period": "2018",
-          "value": "1",
-          "excerpt": "{\"memoria\":\"Memoria Anual 2018\",\"cuadro\":\"Las 100 empresas que más impuestos pagaron (millones de Bs)\",\"pagina\":\"46\",\"puesto\":\"1\",\"contribuyente\":\"BOLIVIANOS\",\"departamento\":\"La Paz\",\"total_2018\":\"7.977,8\",\"part_2018\":\"18,9%\",\"total_2017\":\"6.843,5\",\"part_2017\":\"17,2%\"}",
-          "sourceUrl": "https://www.impuestos.gob.bo/wp-content/uploads/2025/02/memoria-2018.pdf",
-          "upstreamSha256": "60f9fc1975fd571215d3719f982a01bf4ab8646f6b048c3dc604745972b5d97a",
-          "retrievedAt": "2026-10-02T02:50:42Z"
-        }
-      ]
-    },
-    {
-      "indicatorCode": "TAXTOP_PAID_BOLIVIANOS",
-      "name": "Bolivianos: impuesto pagado {departamento=La Paz}",
-      "group": "BOLIVIANOS",
-      "groupLabel": "Bolivianos",
-      "measure": "Impuesto pagado",
-      "level": "COMPANY",
-      "unit": "MILLION_BOB",
-      "basis": "Impuesto pagado en la gestión, millones de Bs corrientes, efectivo y valores imputados, sin ITF. Es lo que la empresa pagó, no lo que vendió. 2025 cubre enero a octubre.",
-      "publisher": "Servicio de Impuestos Nacionales (SIN)",
-      "frequency": "ANNUAL",
-      "points": [
-        {
-          "period": "2018",
-          "value": "7977.8",
-          "excerpt": "{\"memoria\":\"Memoria Anual 2018\",\"cuadro\":\"Las 100 empresas que más impuestos pagaron (millones de Bs)\",\"pagina\":\"46\",\"puesto\":\"1\",\"contribuyente\":\"BOLIVIANOS\",\"departamento\":\"La Paz\",\"total_2018\":\"7.977,8\",\"part_2018\":\"18,9%\",\"total_2017\":\"6.843,5\",\"part_2017\":\"17,2%\"}",
-          "sourceUrl": "https://www.impuestos.gob.bo/wp-content/uploads/2025/02/memoria-2018.pdf",
-          "upstreamSha256": "60f9fc1975fd571215d3719f982a01bf4ab8646f6b048c3dc604745972b5d97a",
-          "retrievedAt": "2026-10-02T02:50:42Z"
-        }
-      ]
-    },
-    {
-      "indicatorCode": "TAXTOP_SHARE_BOLIVIANOS",
-      "name": "Bolivianos: participación en la recaudación total {departamento=La Paz}",
-      "group": "BOLIVIANOS",
-      "groupLabel": "Bolivianos",
-      "measure": "Participación en la recaudación total",
-      "level": "COMPANY",
-      "unit": "PERCENT",
-      "basis": "Participación de lo pagado por la empresa en la recaudación total de la gestión, calculada por el SIN. 2025 cubre enero a octubre.",
-      "publisher": "Servicio de Impuestos Nacionales (SIN)",
-      "frequency": "ANNUAL",
-      "points": [
-        {
-          "period": "2018",
-          "value": "18.9",
-          "excerpt": "{\"memoria\":\"Memoria Anual 2018\",\"cuadro\":\"Las 100 empresas que más impuestos pagaron (millones de Bs)\",\"pagina\":\"46\",\"puesto\":\"1\",\"contribuyente\":\"BOLIVIANOS\",\"departamento\":\"La Paz\",\"total_2018\":\"7.977,8\",\"part_2018\":\"18,9%\",\"total_2017\":\"6.843,5\",\"part_2017\":\"17,2%\"}",
-          "sourceUrl": "https://www.impuestos.gob.bo/wp-content/uploads/2025/02/memoria-2018.pdf",
-          "upstreamSha256": "60f9fc1975fd571215d3719f982a01bf4ab8646f6b048c3dc604745972b5d97a",
-          "retrievedAt": "2026-10-02T02:50:42Z"
         }
       ]
     },
