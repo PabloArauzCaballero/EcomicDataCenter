@@ -5,6 +5,7 @@ export type ErrorCode =
   | 'BUSINESS_RULE_VIOLATION'
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'
+  | 'RATE_LIMITED'
   | 'INFRASTRUCTURE_ERROR';
 
 export class ApplicationError extends Error {
@@ -47,6 +48,13 @@ export class ConflictError extends ApplicationError {
 export class BusinessRuleError extends ApplicationError {
   constructor(message: string, details?: Readonly<Record<string, unknown>>) {
     super('BUSINESS_RULE_VIOLATION', message, 422, details);
+  }
+}
+
+/** A limit of the core itself was reached (not the edge's rate limiter): answered 429. */
+export class TooManyRequestsError extends ApplicationError {
+  constructor(message: string, details?: Readonly<Record<string, unknown>>) {
+    super('RATE_LIMITED', message, 429, details);
   }
 }
 

@@ -4,7 +4,9 @@ import type { Actor, ActorRole } from '../../../common/auth/actor';
 import { REQUIRED_ROLES } from '../../../common/auth/auth.decorators';
 import { RolesGuard } from '../../../common/auth/roles.guard';
 import { ConflictError, NotFoundError } from '../../../common/errors/application.error';
+import { AdminPaymentClaimsController } from '../admin-payment-claims.controller';
 import { AdminSubscriptionsController } from '../admin-subscriptions.controller';
+import { SitePaymentClaimsController } from '../site-payment-claims.controller';
 import { SiteSubscriberCredentialsController } from '../site-subscriber-credentials.controller';
 import { SiteSubscriberMembersController } from '../site-subscriber-members.controller';
 import { SiteSubscriberNoticesController } from '../site-subscriber-notices.controller';
@@ -58,7 +60,9 @@ describe.each([
   ['site credentials', SiteSubscriberCredentialsController, SITE, ADMIN, 4],
   ['site members', SiteSubscriberMembersController, SITE, ADMIN, 5],
   ['site notices', SiteSubscriberNoticesController, SITE, ADMIN, 3],
+  ['site claims', SitePaymentClaimsController, SITE, ADMIN, 2],
   ['admin', AdminSubscriptionsController, ADMIN, SITE, 10],
+  ['admin claims', AdminPaymentClaimsController, ADMIN, SITE, 4],
 ] as const)(
   '%s subscription routes: who may call what',
   (_name, controller, owner, sibling, count) => {
