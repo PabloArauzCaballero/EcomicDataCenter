@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readableHeadline } from './headline-spelling';
+import { gunzipSync } from 'node:zlib';
+import { addressKey, readableHeadline, slugFromUrl } from './headline-spelling';
 import { SITEMAPS, dateFromPath, sectionFromPath } from './sitemap-sources';
 import type { SitemapSource } from './sitemap-sources';
 
@@ -44,31 +45,63 @@ interface Article {
   excerpt: string;
 }
 
-/** Every `<loc>` a sitemap lists, or nothing when it would not answer. */
-async function locations(url: string): Promise<string[]> {
+interface Listed {
+  readonly url: string;
+  /** The publication instant a news sitemap states beside the address. */
+  readonly published: string | null;
+}
+
+/**
+ * Every address a sitemap lists, or nothing when it would not answer.
+ *
+ * Opinión serves its months as `.xml.gz` files rather than compressing on the
+ * wire, so a body that opens with the gzip magic is inflated first; without it
+ * every one of those months read as empty.
+ */
+async function locations(url: string): Promise<Listed[]> {
   try {
     const response = await fetch(url, {
       headers: { 'User-Agent': UA },
       signal: AbortSignal.timeout(60_000),
     });
-    if (!response.ok) return [];
-    const body = await response.text();
-    return [...body.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gu)].map((match) => match[1] ?? '');
+    if (!response.ok) {
+      console.log(`  rechazado con HTTP ${response.status}, se omite: ${url}`);
+      return [];
+    }
+    const raw = Buffer.from(await response.arrayBuffer());
+    const body = (raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw) : raw).toString('utf-8');
+    const blocks = body.split(/<(?:url|sitemap)>/u).slice(1);
+    return blocks.flatMap((block) => {
+      const loc = /<loc>\s*([^<\s]+)\s*<\/loc>/u.exec(block)?.[1];
+      if (!loc) return [];
+      const published = /<news:publication_date>\s*([^<\s]+)/u.exec(block)?.[1] ?? null;
+      return [{ url: loc.replace(/&amp;/gu, '&'), published }];
+    });
   } catch {
     return [];
   }
 }
 
-/** The slug an address ends in, before any spelling is applied. */
-function slugOf(url: string): string {
-  const path = url.split('?')[0]?.split('#')[0]?.replace(/\/+$/u, '') ?? '';
-  return (path.split('/').pop() ?? '').replace(/\.html?$/u, '');
+/**
+ * The Bolivian calendar day of a stated publication instant.
+ *
+ * A news sitemap says when the outlet published, which is the outlet's date and
+ * not a guess; it is read in La Paz time, because a note filed at ten at night
+ * belongs to that day and not to the next one in UTC.
+ */
+function boliviaDay(instant: string | null): string | null {
+  if (!instant) return null;
+  const time = Date.parse(instant);
+  if (Number.isNaN(time)) return null;
+  return new Date(time - 4 * 3_600_000).toISOString().slice(0, 10);
 }
 
-function articleFrom(url: string, source: SitemapSource): Article | null {
-  const eventDate = dateFromPath(url);
+function articleFrom(listed: Listed, source: SitemapSource): Article | null {
+  const { url } = listed;
+  if (source.skip?.test(url)) return null;
+  const eventDate = dateFromPath(url) ?? boliviaDay(listed.published);
   if (!eventDate) return null;
-  const headline = readableHeadline(slugOf(url));
+  const headline = readableHeadline(slugFromUrl(url));
   if (!headline || headline.length < 12) return null;
   return {
     outlet: source.outlet,
@@ -121,7 +154,9 @@ function save(
 async function main(): Promise<void> {
   const files = new Map(YEARS.map((year) => [year, load(year)]));
   const known = new Set<string>();
-  for (const held of files.values()) for (const article of held.articles) known.add(article.url);
+  for (const held of files.values()) {
+    for (const article of held.articles) known.add(addressKey(article.url));
+  }
   console.log(`ya guardadas: ${known.size}`);
 
   let added = 0;
@@ -131,8 +166,9 @@ async function main(): Promise<void> {
       source.kind === 'direct'
         ? [source.url]
         : (await locations(source.url))
+            .map((listed) => listed.url)
             .filter((url) => !source.childPattern || source.childPattern.test(url))
-            .slice(0, CHILDREN_PER_RUN);
+            .slice(0, source.maxChildren ?? CHILDREN_PER_RUN);
     if (children.length === 0) {
       mudos += 1;
       console.log(`  ${source.outlet.padEnd(16)} sin respuesta del sitemap`);
@@ -141,13 +177,14 @@ async function main(): Promise<void> {
 
     let fresh = 0;
     for (const child of children) {
-      for (const url of await locations(child)) {
-        if (known.has(url)) continue;
-        const article = articleFrom(url, source);
+      for (const listed of await locations(child)) {
+        const key = addressKey(listed.url.slice(0, 400));
+        if (known.has(key)) continue;
+        const article = articleFrom(listed, source);
         if (!article) continue;
         const bucket = files.get(Number(article.eventDate.slice(0, 4)) as (typeof YEARS)[number]);
         if (!bucket) continue;
-        known.add(url);
+        known.add(key);
         bucket.articles.push(article);
         fresh += 1;
       }
