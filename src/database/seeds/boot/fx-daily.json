@@ -6209,6 +6209,60 @@
       "sourceUrl": "https://api.dolarbluebolivia.click/v1/chart/export?from=2026-12-11&to=2026-12-15&format=json&bucket=1d",
       "documentSha256": "1cda38d38003f5a838775744cee4bf0c35013b7b95214476dbe7de70636354f7",
       "retrievedAt": "2026-12-16T05:00:41Z"
+    },
+    {
+      "indicatorCode": "FX_OFFICIAL_USD_BOB",
+      "priceSide": "BUY",
+      "eventDate": "2026-12-16",
+      "value": "11.83",
+      "unit": "BOB/USD",
+      "publisher": "DOLAR BLUE BOLIVIA",
+      "originator": "BANCO CENTRAL DE BOLIVIA",
+      "assertion": "Tipo de cambio oficial BOB/USD, promedio del 2026-12-16, compra: 11.83 Bs.",
+      "excerpt": "{\"t\":1797379200,\"bb\":11.8531,\"bs\":11.9065,\"ob\":11.83,\"os\":11.83}",
+      "sourceUrl": "https://api.dolarbluebolivia.click/v1/chart/export?from=2026-12-12&to=2026-12-16&format=json&bucket=1d",
+      "documentSha256": "c47e2f915e52cc06ce37740f51286b225c5c5f2f6634f5b4afa1126fa2816737",
+      "retrievedAt": "2026-12-17T03:13:24Z"
+    },
+    {
+      "indicatorCode": "FX_OFFICIAL_USD_BOB",
+      "priceSide": "SELL",
+      "eventDate": "2026-12-16",
+      "value": "11.83",
+      "unit": "BOB/USD",
+      "publisher": "DOLAR BLUE BOLIVIA",
+      "originator": "BANCO CENTRAL DE BOLIVIA",
+      "assertion": "Tipo de cambio oficial BOB/USD, promedio del 2026-12-16, venta: 11.83 Bs.",
+      "excerpt": "{\"t\":1797379200,\"bb\":11.8531,\"bs\":11.9065,\"ob\":11.83,\"os\":11.83}",
+      "sourceUrl": "https://api.dolarbluebolivia.click/v1/chart/export?from=2026-12-12&to=2026-12-16&format=json&bucket=1d",
+      "documentSha256": "c47e2f915e52cc06ce37740f51286b225c5c5f2f6634f5b4afa1126fa2816737",
+      "retrievedAt": "2026-12-17T03:13:24Z"
+    },
+    {
+      "indicatorCode": "FX_PARALLEL_USD_BOB",
+      "priceSide": "BUY",
+      "eventDate": "2026-12-16",
+      "value": "11.8531",
+      "unit": "BOB/USD",
+      "publisher": "DOLAR BLUE BOLIVIA",
+      "assertion": "Dolar paralelo BOB/USD, promedio del 2026-12-16, compra: 11.8531 Bs.",
+      "excerpt": "{\"t\":1797379200,\"bb\":11.8531,\"bs\":11.9065,\"ob\":11.83,\"os\":11.83}",
+      "sourceUrl": "https://api.dolarbluebolivia.click/v1/chart/export?from=2026-12-12&to=2026-12-16&format=json&bucket=1d",
+      "documentSha256": "c47e2f915e52cc06ce37740f51286b225c5c5f2f6634f5b4afa1126fa2816737",
+      "retrievedAt": "2026-12-17T03:13:24Z"
+    },
+    {
+      "indicatorCode": "FX_PARALLEL_USD_BOB",
+      "priceSide": "SELL",
+      "eventDate": "2026-12-16",
+      "value": "11.9065",
+      "unit": "BOB/USD",
+      "publisher": "DOLAR BLUE BOLIVIA",
+      "assertion": "Dolar paralelo BOB/USD, promedio del 2026-12-16, venta: 11.9065 Bs.",
+      "excerpt": "{\"t\":1797379200,\"bb\":11.8531,\"bs\":11.9065,\"ob\":11.83,\"os\":11.83}",
+      "sourceUrl": "https://api.dolarbluebolivia.click/v1/chart/export?from=2026-12-12&to=2026-12-16&format=json&bucket=1d",
+      "documentSha256": "c47e2f915e52cc06ce37740f51286b225c5c5f2f6634f5b4afa1126fa2816737",
+      "retrievedAt": "2026-12-17T03:13:24Z"
     }
   ]
 }
