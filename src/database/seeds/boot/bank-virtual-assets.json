@@ -3435,6 +3435,15 @@
           "sourceUrl": "https://www.bnb.com.bo/PortalBNB/Principal/BancaPersonas",
           "upstreamSha256": "94ae307183cac40df3c08172325d8b92152137a197d7af1d858fd734ce48280a",
           "retrievedAt": "2026-12-28T21:28:04Z"
+        },
+        {
+          "date": "2026-12-29",
+          "value": "1",
+          "basis": "OFFICIAL_PAGE",
+          "excerpt": "<img src=\"/PortalBNB/Images/Personas/Banners/bannerCripto.png?v2\" alt=\"Cuenta Cripto\" />",
+          "sourceUrl": "https://www.bnb.com.bo/PortalBNB/Principal/BancaPersonas",
+          "upstreamSha256": "7d153357c755d7446ffa20f108f0e11859dfc0d0f38498d698b3d3dfc38ad0b6",
+          "retrievedAt": "2026-12-29T18:46:45Z"
         }
       ]
     },
@@ -7433,6 +7442,15 @@
           "sourceUrl": "https://sjoven.bisa.com/assets/cotizaciones.xml",
           "upstreamSha256": "e8283e9a10293f68a57db8d8fe3e7c7713c3b8fe65ecb38c6eaf3be1f6fe6f68",
           "retrievedAt": "2026-12-28T21:28:04Z"
+        },
+        {
+          "date": "2026-12-29",
+          "value": "12.02",
+          "basis": "OFFICIAL_FEED",
+          "excerpt": "<ns1:Cotizacion><ns1:Moneda>UST</ns1:Moneda><ns1:MonedaCambio>BOB</ns1:MonedaCambio><ns1:ValorCompra>10.97</ns1:ValorCompra><ns1:ValorVenta>12.02</ns1:ValorVenta></ns1:Cotizacion>",
+          "sourceUrl": "https://sjoven.bisa.com/assets/cotizaciones.xml",
+          "upstreamSha256": "3f7b7c84adb058825dab725c3af9c98dfcd214c5201a845d1cd91293827754ef",
+          "retrievedAt": "2026-12-29T18:46:45Z"
         }
       ]
     },
@@ -8211,6 +8229,15 @@
           "sourceUrl": "https://sjoven.bisa.com/assets/cotizaciones.xml",
           "upstreamSha256": "e8283e9a10293f68a57db8d8fe3e7c7713c3b8fe65ecb38c6eaf3be1f6fe6f68",
           "retrievedAt": "2026-12-28T21:28:04Z"
+        },
+        {
+          "date": "2026-12-29",
+          "value": "10.97",
+          "basis": "OFFICIAL_FEED",
+          "excerpt": "<ns1:Cotizacion><ns1:Moneda>UST</ns1:Moneda><ns1:MonedaCambio>BOB</ns1:MonedaCambio><ns1:ValorCompra>10.97</ns1:ValorCompra><ns1:ValorVenta>12.02</ns1:ValorVenta></ns1:Cotizacion>",
+          "sourceUrl": "https://sjoven.bisa.com/assets/cotizaciones.xml",
+          "upstreamSha256": "3f7b7c84adb058825dab725c3af9c98dfcd214c5201a845d1cd91293827754ef",
+          "retrievedAt": "2026-12-29T18:46:45Z"
         }
       ]
     },
