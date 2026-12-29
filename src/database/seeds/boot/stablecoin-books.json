@@ -16577,6 +16577,21 @@
     {
       "indicatorCode": "FX_PARALLEL_USDT_BOB",
       "asset": "USDT",
+      "priceSide": "BUY",
+      "eventDate": "2026-12-29",
+      "value": "11.99",
+      "unit": "BOB/USD",
+      "venue": "OKEXP2P",
+      "publisher": "CRIPTOYA",
+      "assertion": "USDT/BOB okexp2p bid 11.99 time 1798570005.",
+      "excerpt": "\"okexp2p\":{\"ask\":12.01,\"totalAsk\":12.01,\"bid\":11.99,\"totalBid\":11.99,\"time\":1798570005}",
+      "sourceUrl": "https://criptoya.com/api/usdt/bob/1",
+      "documentSha256": "cdbc7f5601e9822ceedba61b5dc6dea45e39cb74476b2cc955747e6927084749",
+      "retrievedAt": "2026-12-29T18:46:55Z"
+    },
+    {
+      "indicatorCode": "FX_PARALLEL_USDT_BOB",
+      "asset": "USDT",
       "priceSide": "SELL",
       "eventDate": "2026-11-23",
       "value": "11.99",
@@ -16873,6 +16888,21 @@
       "sourceUrl": "https://criptoya.com/api/usdt/bob/1",
       "documentSha256": "a0c62c6fe5e4033737b323a011ca4a319dc88f0beadc5df07da20a776ad4a651",
       "retrievedAt": "2026-12-28T21:28:11Z"
+    },
+    {
+      "indicatorCode": "FX_PARALLEL_USDT_BOB",
+      "asset": "USDT",
+      "priceSide": "SELL",
+      "eventDate": "2026-12-29",
+      "value": "12.01",
+      "unit": "BOB/USD",
+      "venue": "OKEXP2P",
+      "publisher": "CRIPTOYA",
+      "assertion": "USDT/BOB okexp2p ask 12.01 time 1798570005.",
+      "excerpt": "\"okexp2p\":{\"ask\":12.01,\"totalAsk\":12.01,\"bid\":11.99,\"totalBid\":11.99,\"time\":1798570005}",
+      "sourceUrl": "https://criptoya.com/api/usdt/bob/1",
+      "documentSha256": "cdbc7f5601e9822ceedba61b5dc6dea45e39cb74476b2cc955747e6927084749",
+      "retrievedAt": "2026-12-29T18:46:55Z"
     },
     {
       "indicatorCode": "FX_PARALLEL_USDT_BOB",
