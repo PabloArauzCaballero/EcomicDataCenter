@@ -545,6 +545,7 @@
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_29%2009%202026.xlsx": "24e10c4e8c018bd849b98f6bdf94ce855a8e6c31499259a2d6095b43d97f7298",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_29%2010%202026%20%281%29.xlsx": "0438247e269aae8f55282a4d00dc9473605233cd9428c58b97c34717498c5e50",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_29%2012%202025.xlsx": "50f54dbe7162e8ac243d024e2a922a94f13086148e6063d1de7475c5e16b81b4",
+  "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_29%2012%202026.xlsx": "0f7a7b1a47feecdc1d4e2f5b4b7e3085fabf6279f4f6c5467ccb68f1517e466a",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_29_01_2025.XLSX": "0c40cfeb324cec7065d931989a4f02c924a32f4a91b4e5053ad8118818d8b020",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_29_04_2025.XLSX": "361e3820c346f79a103c37f531b98a7fb01fc624665c19ccc6b6a75705246dcb",
   "https://www.bcb.gob.bo/webdocs/tasas_interes/TD_29_05_2025.XLSX": "7e22a113ab3fa0f58aa4a2fdbd5fbd17f133c6a5550f7234491d554bed5ab021",
@@ -932,9 +933,41 @@
    "PAS",
    "DAILY",
    "ASUNCION",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   5.983863957487569
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "ASUNCION",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | Mayor",
    "2025-05-12",
    2.4114
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "BISA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   5.5
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "CACEF",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   6.1602449097745415
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "CANTERA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   7.099275
   ],
   [
    "PAS",
@@ -964,6 +997,14 @@
    "PAS",
    "DAILY",
    "CAT. POTOSI",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   8.0
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "CAT. POTOSI",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 1080 d\u00edas",
    "2026-06-08",
    0.7000000000000001
@@ -987,6 +1028,22 @@
   [
    "PAS",
    "DAILY",
+   "CAT. TARIJA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   7.928726168224299
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "CHOROLQUE",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   7.128025352112676
+  ],
+  [
+   "PAS",
+   "DAILY",
    "CHOROLQUE",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 90 d\u00edas",
    "2026-03-16",
@@ -1004,9 +1061,25 @@
    "PAS",
    "DAILY",
    "COMARAPA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   5.1163
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "COMARAPA",
    "Moneda extranjera | Caja de ahorro",
    "2026-08-26",
    0.0501
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "COOPROLE",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   5.7365
   ],
   [
    "PAS",
@@ -1028,6 +1101,14 @@
    "PAS",
    "DAILY",
    "CREDITO DE BOLIVIA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   0.2615736075790817
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "CREDITO DE BOLIVIA",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 180 d\u00edas",
    "2026-08-27",
    0.05
@@ -1039,6 +1120,30 @@
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 720 d\u00edas",
    "2025-03-06",
    0.6
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "CRISTO REY COCHABAMBA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   7.7633
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "DE LA COMUNIDAD",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   9.118974537037037
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "E. G. CHACO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   2.0184
   ],
   [
    "PAS",
@@ -1060,9 +1165,25 @@
    "PAS",
    "DAILY",
    "ECO FUTURO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   9.586803957725769
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "ECO FUTURO",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 1080 d\u00edas",
    "2026-11-24",
    1.7835
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "ECONOMICO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   9.412594737883076
   ],
   [
    "PAS",
@@ -1076,9 +1197,33 @@
    "PAS",
    "DAILY",
    "FATIMA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   9.6524
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "FATIMA",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 60 d\u00edas",
    "2026-06-19",
    0.5011
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "FIE",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   10.595131053540463
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "FORTALEZA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   10.685560710143545
   ],
   [
    "PAS",
@@ -1095,6 +1240,30 @@
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 60 d\u00edas",
    "2025-08-15",
    0.5012
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "GANADERO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   8.3433
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "HOSPICIO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   2.0184
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "IFD CIDRE",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   11.729140889929743
   ],
   [
    "PAS",
@@ -1116,6 +1285,14 @@
    "PAS",
    "DAILY",
    "IFD CRECER",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   10.471380398162328
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "IFD CRECER",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 1080 d\u00edas",
    "2025-06-30",
    4.8802
@@ -1127,6 +1304,14 @@
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 90 d\u00edas",
    "2026-11-18",
    0.30029999999999996
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "IFD DIACONIA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   9.9987
   ],
   [
    "PAS",
@@ -1172,6 +1357,14 @@
    "PAS",
    "DAILY",
    "IFD FUBODE",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   9.027748484848486
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "IFD FUBODE",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 1080 d\u00edas",
    "2026-07-15",
    5.9039
@@ -1196,9 +1389,57 @@
    "PAS",
    "DAILY",
    "IFD IDEPRO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   11.620449109225838
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "IFD IDEPRO",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 720 d\u00edas",
    "2026-10-06",
    5.83
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "IFD PROMUJER",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   12.7941
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "INCAHUASSI",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   8.0312
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "JESUS NAZARENO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   8.285953925308757
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "LA MERCED",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   14.9342
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "LA PRIMERA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   4.0478000000000005
   ],
   [
    "PAS",
@@ -1212,9 +1453,49 @@
    "PAS",
    "DAILY",
    "LA SAGRADA FAMILIA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   9.959999999999999
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "LA SAGRADA FAMILIA",
+   "Moneda nacional | Dep\u00f3sito a plazo fijo | 30 d\u00edas",
+   "2026-12-29",
+   0.18
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "LA SAGRADA FAMILIA",
    "Moneda nacional | Dep\u00f3sito a plazo fijo | 60 d\u00edas",
    "2025-04-08",
    3.04
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "LOYOLA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   11.948653658536585
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "M. F. GAINZA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   7.7633
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "MADRE Y MAESTRA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   8.16
   ],
   [
    "PAS",
@@ -1228,9 +1509,25 @@
    "PAS",
    "DAILY",
    "MAG. RURAL",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   9.278338326183455
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "MAG. RURAL",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | Mayor",
    "2026-12-17",
    2.0183999999999997
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "MAG. RURAL CHUQUISACA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   7.0659133275815735
   ],
   [
    "PAS",
@@ -1251,10 +1548,98 @@
   [
    "PAS",
    "DAILY",
+   "MERCANTIL SANTA CRUZ",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   9.313052256532066
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "NACIONAL DE BOLIVIA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   9.688561800579565
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "PAULO VI",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   8.2999
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "PIO X",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   8.838999999999999
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "PRODEM",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   10.324309369341933
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "PROGRESO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   2.22184169979554
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "PROMOTORA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   9.535317906070755
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "QUILLACOLLO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   7.229100000000001
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "S. J. BERMEJO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   9.284737388724036
+  ],
+  [
+   "PAS",
+   "DAILY",
    "S. J. BERMEJO",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 60 d\u00edas",
    "2026-02-13",
    0.1
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "S.C BORROMEO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   5.83
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "S.J. PUNATA",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   7.447913676042678
   ],
   [
    "PAS",
@@ -1268,9 +1653,25 @@
    "PAS",
    "DAILY",
    "SAN ANTONIO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   6.9217396226415095
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "SAN ANTONIO",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 60 d\u00edas",
    "2026-06-02",
    0.5011000000000001
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "SAN FRANCISCO SOLANO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   10.370518668939471
   ],
   [
    "PAS",
@@ -1283,10 +1684,42 @@
   [
    "PAS",
    "DAILY",
+   "SAN JOAQUIN",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   7.763300000000001
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "SAN MARTIN",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   8.918272463768115
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "SAN MATEO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   0.18010000000000004
+  ],
+  [
+   "PAS",
+   "DAILY",
    "SAN MATEO",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 720 d\u00edas",
    "2026-07-03",
    0.1502
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "SAN PEDRO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   5.785399999999999
   ],
   [
    "PAS",
@@ -1308,9 +1741,41 @@
    "PAS",
    "DAILY",
    "SAN PEDRO DE AIQUILE",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   6.198394252873563
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "SAN PEDRO DE AIQUILE",
    "Moneda extranjera | Dep\u00f3sito a plazo fijo | 1080 d\u00edas",
    "2026-04-15",
    1.8326
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "SAN ROQUE",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   9.9248
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "SOLIDARIO",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   10.4713
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "TRINIDAD",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   6.554233333333333
   ],
   [
    "PAS",
@@ -1347,6 +1812,14 @@
   [
    "PAS",
    "DAILY",
+   "UNION",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   9.82243052631579
+  ],
+  [
+   "PAS",
+   "DAILY",
    "USAMA",
    "Moneda extranjera | Caja de ahorro",
    "2025-01-16",
@@ -1367,6 +1840,14 @@
    "Moneda nacional | Dep\u00f3sito a plazo fijo | 90 d\u00edas",
    "2026-09-22",
    2.5235
+  ],
+  [
+   "PAS",
+   "DAILY",
+   "VIRGEN DE LOS REMEDIOS",
+   "MVDOL | Promedio | MAX 8,00",
+   "2026-12-29",
+   2.0184
   ],
   [
    "PAS",
