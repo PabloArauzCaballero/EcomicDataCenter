@@ -2349,7 +2349,9 @@
    "cuci": "4213",
    "gce": "121",
    "ciiu": "1514",
-   "use": "512"
+   "use": "512",
+   "activity": "D6",
+   "tnt": "34"
   },
   "1508900000": {
    "name": "LOS DEMAS,ACEITES DE MANI (CACAHUETE,CACAHUATE) Y SUS FRACCIONES,INCLUSO REFINADO,PERO SIN MODIFICAR QUIMICAMENTE",
@@ -3018,7 +3020,7 @@
    "use": "113"
   },
   "1604139010": {
-   "name": "1604139010",
+   "name": "LAS DEMÁS SARDINAS",
    "chapter": "16",
    "cuci": "0371",
    "gce": "122",
@@ -8187,6 +8189,14 @@
    "ciiu": "2320",
    "activity": "D15",
    "tnt": "31",
+   "use": "313"
+  },
+  "2710122010": {
+   "name": "GASOLINAS CON TETRAETILO DE PLOMO, PARA MOTORES DE AVIACION",
+   "chapter": "27",
+   "cuci": "3341",
+   "gce": "321",
+   "ciiu": "2320",
    "use": "313"
   },
   "2710122090": {
@@ -16503,7 +16513,7 @@
    "use": "553"
   },
   "2939499000": {
-   "name": "LAS DEMAS EFEDRINAS Y SUS SALES",
+   "name": "LAS DEMÁS ÉSTERES Y DEMÁS DERIVADOS DE LA LEVOMETANFETAMINA, METANFETAMINA (DCI), RACEMATO DE METANFETAMINA, Y  SUS SALES",
    "chapter": "29",
    "cuci": "5414",
    "gce": "220",
@@ -19738,7 +19748,9 @@
    "cuci": "5542",
    "gce": "630",
    "ciiu": "2424",
-   "use": "140"
+   "use": "140",
+   "activity": "D16",
+   "tnt": "34"
   },
   "3402499000": {
    "name": "LOS DEMAS AGENTES DE SUPERFICIE ORGANICOS, INCLUSO ACONDICIONADOS PARA LA VENTA AL POR MENOR",
@@ -20774,7 +20786,7 @@
    "use": "523"
   },
   "3705000010": {
-   "name": "3705000010",
+   "name": "PELICULAS, EXCEPTO LAS CINEMATOGRÁFICAS (FILMES):",
    "chapter": "37",
    "cuci": "8826",
    "gce": "220",
@@ -26734,7 +26746,7 @@
   "4104110000": {
    "name": "CUEROS Y PIELES CURTIDOS O \"CRUST\", DE BOVINO (INCLUIDO EL BUFALO) O DE EQUINO, DEPILADOS, INCLUSO DIVIDIDOS PERO SIN OTRA PREPARACION. EN ESTADO HUMEDO (INCLUIDO EL \"WET-BLUE\"):  PLENA FLOR SIN DIVID",
    "chapter": "41",
-   "cuci": "6113",
+   "cuci": "6114",
    "gce": "220",
    "ciiu": "1911",
    "activity": "D10",
@@ -28017,6 +28029,14 @@
    "use": "010",
    "activity": "A11",
    "tnt": "34"
+  },
+  "0106190090": {
+   "name": "LOS DEMÁS PERROS Y GATOS DOMÉSTICOS",
+   "chapter": "01",
+   "cuci": "0019",
+   "gce": "111",
+   "ciiu": "0122",
+   "use": "010"
   },
   "0106191900": {
    "name": "LOS DEMAS CAMELIDOS SUDAMERICANOS",
@@ -46953,7 +46973,7 @@
    "tnt": "34"
   },
   "6207190000": {
-   "name": "CALZONCILLOS Y \"SLIPS\" DE LAS DEMAS MATERIAS TEXTILES,PARA HOMBRES O NIÑOS",
+   "name": "CALZONCILLOS Y \"SLIPS\" DE LAS DEMAS MATERIAS TEXTILES,PARA HOMBRES O NINOS",
    "chapter": "62",
    "cuci": "8416",
    "gce": "630",
@@ -51777,7 +51797,7 @@
    "use": "531"
   },
   "7104210000": {
-   "name": "7104210000",
+   "name": "DIAMANTES",
    "chapter": "71",
    "cuci": "6674",
    "gce": "220",
@@ -57978,7 +57998,7 @@
    "use": "532"
   },
   "8109910000": {
-   "name": "LOS DEMAS CIRCONIOS Y SUS MANUFACTURAS, CON UN CONTENIDO INFERIOR A 1 PARTE DE HAFNIO (CELTIO) POR 500 PARTES DE CIRCONIO, EN PESO",
+   "name": "LOS DEMÁS:DESPERDICIOS Y DESECHOS:DE CIRCONIO EN BRUTO; POLVO CON UN CONTENIDO INFERIOR A 1 PARTE DE HAFNIO (CELTIO) POR 500 PARTES DE CIRCONIO, EN PESO",
    "chapter": "81",
    "cuci": "6998",
    "gce": "220",
@@ -59399,7 +59419,7 @@
    "tnt": "34"
   },
   "8305900000": {
-   "name": "LOS DEMAS MECANISMOS PARA ENCUADERNACION DE HOJAS INTERCAMBIABLES O PARA CLASIFICADORES,SUJETADORES,CANTONERAS,CLIPS,INDICES DE SEÑAL Y ART. SIMILARES DE OFICINA,INCLUIDAS SUS PARTES DE METAL COMUN",
+   "name": "LOS DEMAS MECANISMOS PARA ENCUADERNACION DE HOJAS INTERCAMBIABLES O PARA CLASIFICADORES,SUJETADORES,CANTONERAS,CLIPS,INDICES DE SENAL Y ART. SIMILARES DE OFICINA,INCLUIDAS SUS PARTES DE METAL COMUN",
    "chapter": "83",
    "cuci": "8951",
    "gce": "220",
@@ -66587,7 +66607,7 @@
    "tnt": "34"
   },
   "8462420000": {
-   "name": "MÁQUINAS (EXCEPTO LAS PRENSAS) DE PUNZONAR, ENTALLAR O MORDISCAR, PARA PRODUCTOS PLANOS, INCLUSO LAS COMBINADAS DE CIZALLAR Y PUNZONAR, DE CONTROL NÚMERICO",
+   "name": "MÁQUINAS (EXCEPTO LAS PRENSAS) DE PUNZONAR, ENTALLAR O MORDISCAR, PARA PRODUCTOS PLANOS, INCLUSO LAS COMBINADAS DE CIZALLAR Y PUNZONAR DE CONTROL NÚMERICO",
    "chapter": "84",
    "cuci": "7331",
    "gce": "410",
@@ -69210,7 +69230,7 @@
    "use": "533"
   },
   "8485100000": {
-   "name": "HELICES PARA BARCOS Y SUS PALETAS",
+   "name": "MÁQUINAS PARA LA FABRICACIÓN ADITIVA. POR DEPÓSITO DE METAL",
    "chapter": "84",
    "cuci": "7284",
    "gce": "410",
@@ -69228,7 +69248,7 @@
    "use": "840"
   },
   "8485300000": {
-   "name": "MÁQUINAS PARA LA FABRICACIÓN ADITIVA POR DEPÓSITO DE YESO, CEMENTO, CERÁMICA O VIDRIO",
+   "name": "MÁQUINAS PARA LA FABRICACIÓN ADITIVA.- POR DEPÓSITO DE YESO, CEMENTO, CERÁMICA O VIDRIO",
    "chapter": "84",
    "cuci": "7284",
    "gce": "410",
@@ -76659,6 +76679,14 @@
    "tnt": "34",
    "use": "250"
   },
+  "8703221091": {
+   "name": "LOS DEMÁS VEHÍCULOS, ÚNICAMENTE CON MOTOR DE ÉMBOLO (PISTÓN), DE ENCENDIDO POR CHISPA CON TECNOLOGÍA \"FLEX FUEL\"",
+   "chapter": "87",
+   "cuci": "7812",
+   "gce": "510",
+   "ciiu": "3410",
+   "use": "250"
+  },
   "8703221099": {
    "name": "LOS DEMÁS AUTOMÓVILES DE TURISMO Y DEMÁS VEHÍCULOS AUTOMÓVILES DISEÑADOS PRINCIPALMENTE PARA TRANSPORTE DE PERSONAS (EXCEPTO LOS DE LA PARTIDA 87.02), INCLUIDOS LOS DEL TIPO FAMILIAR («BREAK» O «STATI",
    "chapter": "87",
@@ -77056,7 +77084,7 @@
    "use": "250"
   },
   "8703249099": {
-   "name": "LOS DEMAS AUTOMOVILES DE TURISMO Y DEMAS VEHICULOS AUTOMOVILES DISENADOS PRINCIPALMENTE PARA TRANSPORTE DE PERSONAS (EXCEPTO LOS DE LA PARTIDA 87.02), INCLUIDOS LOS DEL TIPO FAMILIAR (<BREAK> O <STATI",
+   "name": "LOS DEMÁS VEHÍCULOS, DE CILINDRADA SUPERIOR A 3.000 CM CON TECNOLOGÍA \"FLEX FUEL\"",
    "chapter": "87",
    "cuci": "7812",
    "gce": "510",
@@ -77156,6 +77184,14 @@
    "ciiu": "3410",
    "activity": "D29",
    "tnt": "34",
+   "use": "920"
+  },
+  "8703331010": {
+   "name": "LOS DEMÁS VEHÍCULOS, ÚNICAMENTE CON MOTOR DE ÉMBOLO (PISTÓN), DE ENCENDIDO POR COMPRESIÓN (DIÉSEL O SEMI DIÉSEL) DE CILINDRADA INFERIOR O IGUAL A 4.000 CM3",
+   "chapter": "87",
+   "cuci": "7812",
+   "gce": "510",
+   "ciiu": "3410",
    "use": "920"
   },
   "8703331090": {
@@ -77262,7 +77298,9 @@
    "cuci": "7812",
    "gce": "510",
    "ciiu": "3410",
-   "use": "920"
+   "use": "920",
+   "activity": "D29",
+   "tnt": "34"
   },
   "8703709090": {
    "name": "LOS DEMÁS VEHÍCULOS, EQUIPADOS PARA LA PROPULSIÓN CON MOTOR DE ÉMBOLO (PISTÓN), DE ENCENDIDO POR COMPRESIÓN (DIÉSEL O SEMI-DIÉSEL) Y CON MOTOR ELÉCTRICO, QUE SE PUEDAN CARGAR MEDIANTE CONEXIÓN A UNA F",
@@ -77451,6 +77489,14 @@
    "ciiu": "3410",
    "activity": "D29",
    "tnt": "34",
+   "use": "920"
+  },
+  "8704211010": {
+   "name": "LOS DEMAS VEHÍCULOS AUTOMÓVILES PARA TRANSPORTE DE MERCANCÍAS, UNICAMENTE CON MOTOR DE ÉMBOLO (PISTÓN), DE ENCENDIDO POR COMPRESIÓN (DIÉSEL O SEMI - DIÉSEL), DE PESO TOTAL CON CARGA MÁXIMA INFERIOR O",
+   "chapter": "87",
+   "cuci": "7821",
+   "gce": "521",
+   "ciiu": "3410",
    "use": "920"
   },
   "8704211020": {
@@ -86872,6 +86918,14 @@
    "tnt": "34",
    "use": "010"
   },
+  "9705210000": {
+   "name": "COLECCIONES Y PIEZAS DE COLECCIÓN QUE TENGAN UN INTERÉS ZOOLÓGICO, BOTÁNICO, MINERALÓGICO, ANATÓMICO O PALEONTOLÓGICO, ESPECÍMENES HUMANOS Y SUS PARTES",
+   "chapter": "97",
+   "cuci": "8965",
+   "gce": "610",
+   "ciiu": "9214",
+   "use": "010"
+  },
   "9705290000": {
    "name": "LAS DEMAS COLECCIONES Y PIEZAS DE COLECCION QUE TENGAN UN INTERES ZOOLOGICO, BOTANICO, MINERALOGICO, ANATOMICO O PALEONTOLOGICO",
    "chapter": "97",
@@ -86899,7 +86953,7 @@
    "use": "010"
   },
   "9706100000": {
-   "name": "9706100000",
+   "name": "ANTIGÜEDADES DE MÁS DE 250 AÑOS",
    "chapter": "97",
    "cuci": "8966",
    "gce": "610",
@@ -89346,7 +89400,7 @@
   },
   "177": {
    "name": "CONGO, REPUBLICA DEL",
-   "zone": "COMUNIDAD ECONOMICA Y MONETARIA DE LOS ESTADOS DEL AFRICA CE",
+   "zone": "COMUNIDAD ECONOMICA Y MONETARIA DE LOS ESTADOS DEL AF",
    "bloc": null
   },
   "183": {
